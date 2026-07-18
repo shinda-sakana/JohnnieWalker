@@ -282,8 +282,12 @@ label {
   background: #273657;
   font-size: 11px;
 }
-.session-badge.succeeded { background: #1f6648; }
-.session-badge.failed { background: #793047; }
+.session-badge.succeeded {
+  background: #1f6648;
+}
+.session-badge.failed {
+  background: #793047;
+}
 .session-metrics {
   display: flex;
   flex-wrap: wrap;

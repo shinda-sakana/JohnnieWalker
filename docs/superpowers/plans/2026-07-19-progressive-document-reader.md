@@ -23,6 +23,7 @@
 ### Task 1: Document Reader Contracts and Snapshot Core
 
 **Files:**
+
 - Create: `packages/document-reader/package.json`
 - Create: `packages/document-reader/tsconfig.json`
 - Create: `packages/document-reader/src/contracts.ts`
@@ -31,6 +32,7 @@
 - Create: `packages/document-reader/src/index.ts`
 
 **Interfaces:**
+
 - Consumes: a serializable `CaptureDocument` tree produced by the extension.
 - Produces: `buildSnapshot(input: CaptureDocument): SnapshotTree`, Zod schemas, and deterministic snapshot node IDs.
 
@@ -57,7 +59,11 @@ Define these public shapes:
 ```ts
 type Boundary =
   | { kind: "shadow"; mode: "open" | "closed-captured" | "closed-unavailable" }
-  | { kind: "frame"; status: "captured" | "cross-origin-unavailable" | "capture-error"; source?: string }
+  | {
+      kind: "frame"
+      status: "captured" | "cross-origin-unavailable" | "capture-error"
+      source?: string
+    }
 
 type SnapshotNode = {
   id: string
@@ -100,6 +106,7 @@ git commit -m "feat: add document snapshot core"
 ### Task 2: Website Classification and Semantic Parsers
 
 **Files:**
+
 - Create: `packages/document-reader/src/classifiers/index.ts`
 - Create: `packages/document-reader/src/classifiers/signals.ts`
 - Create: `packages/document-reader/src/classifiers/classifiers.test.ts`
@@ -110,6 +117,7 @@ git commit -m "feat: add document snapshot core"
 - Modify: `packages/document-reader/src/index.ts`
 
 **Interfaces:**
+
 - Consumes: normalized `SnapshotTree` without classification.
 - Produces: `classifyPage(tree): PageClassification` and `parseRegions(tree, classification): SemanticDocument`.
 
@@ -129,7 +137,15 @@ Define `PageKind` as the enumerated categories in the design. Score JSON-LD/Open
 ```ts
 type PageClassification = {
   kind: PageKind
-  family: "article" | "community" | "media" | "commerce" | "developer" | "information" | "application" | "generic"
+  family:
+    | "article"
+    | "community"
+    | "media"
+    | "commerce"
+    | "developer"
+    | "information"
+    | "application"
+    | "generic"
   confidence: number
   signals: Array<{ name: string; weight: number; evidence: string }>
 }
@@ -154,6 +170,7 @@ git commit -m "feat: classify and parse document regions"
 ### Task 3: Progressive Disclosure, Search, and Signed Cursors
 
 **Files:**
+
 - Create: `packages/document-reader/src/disclosure/reader.ts`
 - Create: `packages/document-reader/src/disclosure/cursor.ts`
 - Create: `packages/document-reader/src/disclosure/render.ts`
@@ -163,6 +180,7 @@ git commit -m "feat: classify and parse document regions"
 - Modify: `packages/document-reader/src/index.ts`
 
 **Interfaces:**
+
 - Produces: `createDocumentReader(snapshot, options)`, `getOutline`, `inspectRegion`, `readContent`, `listChildren`, `searchSnapshot`, `getMetadata`, and `finishReading`.
 - Cursor API: `encodeCursor(payload, secret)` and `decodeCursor(cursor, secret, expectedScope)`.
 
@@ -206,6 +224,7 @@ git commit -m "feat: add progressive snapshot disclosure"
 ### Task 4: Chrome Capture, Shadow Hook, and Snapshot Upload Client
 
 **Files:**
+
 - Create: `apps/extension/contents/shadow-hook.ts`
 - Create: `apps/extension/src/document-capture.ts`
 - Create: `apps/extension/src/document-capture.test.ts`
@@ -216,6 +235,7 @@ git commit -m "feat: add progressive snapshot disclosure"
 - Modify: `apps/extension/popup.tsx`
 
 **Interfaces:**
+
 - Produces: `captureCurrentDocument(): Promise<CaptureDocument>` and `uploadSnapshot(capture, onProgress): Promise<{ snapshotId; sessionId }>`.
 - Consumes the Task 1 contracts and Task 7 HTTP API.
 
@@ -249,11 +269,13 @@ git commit -m "feat: capture and upload document snapshots"
 ### Task 5: Snapshot and Reading Session Persistence
 
 **Files:**
+
 - Modify: `packages/db/src/index.ts`
 - Modify: `packages/db/src/repository.test.ts`
 - Modify: `packages/db/package.json`
 
 **Interfaces:**
+
 - Produces repository methods for upload chunks, finalized compressed snapshots, read sessions, events, progress, completion, failure, listing, and reruns.
 
 - [ ] **Step 1: Write failing repository tests**
@@ -282,6 +304,7 @@ git commit -m "feat: persist document read sessions"
 ### Task 6: AI SDK Document Explorer Agent
 
 **Files:**
+
 - Create: `apps/web/src/server/document-agent.ts`
 - Create: `apps/web/src/server/document-agent.test.ts`
 - Modify: `apps/web/src/server/model.ts`
@@ -290,6 +313,7 @@ git commit -m "feat: persist document read sessions"
 - Modify: `packages/shared/src/prompt.test.ts`
 
 **Interfaces:**
+
 - Produces: `runDocumentAgent(snapshot, callbacks): Promise<DistillationContext>`.
 - Extends model gateway with a model factory suitable for `ToolLoopAgent`; final distillation accepts `DistillationContext` rather than a flat page body.
 
@@ -323,6 +347,7 @@ git commit -m "feat: explore snapshots before distillation"
 ### Task 7: Snapshot APIs and Background Session Orchestration
 
 **Files:**
+
 - Create: `apps/web/src/app/api/document-snapshots/route.ts`
 - Create: `apps/web/src/app/api/document-snapshots/[id]/chunks/[index]/route.ts`
 - Create: `apps/web/src/app/api/document-snapshots/[id]/complete/route.ts`
@@ -334,6 +359,7 @@ git commit -m "feat: explore snapshots before distillation"
 - Modify: `apps/web/src/app/api/_response.ts`
 
 **Interfaces:**
+
 - Implements the four design APIs plus `POST /api/distill-sessions/:id/rerun`.
 - Produces a non-blocking session runner with recoverable persisted state.
 
@@ -363,6 +389,7 @@ git commit -m "feat: add progressive distill sessions"
 ### Task 8: Side Panel Progress and Admin Diagnostics
 
 **Files:**
+
 - Modify: `apps/extension/src/sidepanel.tsx`
 - Modify: `apps/extension/src/sidepanel.css`
 - Modify: `apps/extension/src/api.ts`
@@ -373,6 +400,7 @@ git commit -m "feat: add progressive distill sessions"
 - Create: `apps/web/src/app/api/distill-sessions/route.ts`
 
 **Interfaces:**
+
 - Side panel consumes session polling and completion events.
 - Admin explorer consumes session list/detail/rerun endpoints.
 
@@ -406,12 +434,14 @@ git commit -m "feat: show progressive reading diagnostics"
 ### Task 9: End-to-End Verification and Documentation
 
 **Files:**
+
 - Modify: `README.md`
 - Create: `apps/extension/fixtures/progressive-reader.html`
 - Create: `apps/web/scripts/smoke-progressive-distill.ts`
 - Modify: `package.json`
 
 **Interfaces:**
+
 - Produces reproducible local startup, extension reload, fixture, and smoke instructions.
 
 - [ ] **Step 1: Add fixture and smoke script**

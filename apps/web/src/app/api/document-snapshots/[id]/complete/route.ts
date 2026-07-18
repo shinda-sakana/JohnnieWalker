@@ -11,7 +11,9 @@ const inputSchema = z.object({
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params
-    return json(runtime().documentSessions.completeUpload(id, inputSchema.parse(await request.json())))
+    return json(
+      runtime().documentSessions.completeUpload(id, inputSchema.parse(await request.json())),
+    )
   } catch (error) {
     return failure(error)
   }

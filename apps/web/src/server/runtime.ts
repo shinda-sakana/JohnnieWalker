@@ -16,7 +16,9 @@ function makeRuntime() {
   mkdirSync(dirname(path), { recursive: true })
   const db = createDatabase(path)
   const services = createServices(db, createDeepSeekGateway())
-  const documentSessions = createDocumentSessionService(db, { distill: page => services.distillPage(page) })
+  const documentSessions = createDocumentSessionService(db, {
+    distill: page => services.distillPage(page),
+  })
   return { db, services, documentSessions }
 }
 export function runtime() {

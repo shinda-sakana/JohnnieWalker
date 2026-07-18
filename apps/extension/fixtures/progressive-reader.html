@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>渐进式读取验证页</title>
+  </head>
+  <body>
+    <header><nav>首页 / 文档 / Shadow DOM</nav></header>
+    <main>
+      <article>
+        <h1>渐进式文档读取</h1>
+        <p>正文用于验证页面结构预解析、分区探索和稳定快照。</p>
+        <open-note></open-note>
+        <closed-note></closed-note>
+      </article>
+      <section aria-label="评论区">
+        <h2>评论</h2>
+        <ol>
+          <li>第一条评论</li>
+          <li>第二条评论</li>
+        </ol>
+      </section>
+      <label>可见输入 <input value="用户当前可见的值" /></label>
+    </main>
+    <script>
+      customElements.define(
+        "open-note",
+        class extends HTMLElement {
+          connectedCallback() {
+            this.attachShadow({ mode: "open" }).innerHTML =
+              "<h2>开放 Shadow Root</h2><p>开放边界中的知识。</p>"
+          }
+        },
+      )
+      customElements.define(
+        "closed-note",
+        class extends HTMLElement {
+          connectedCallback() {
+            this.attachShadow({ mode: "closed" }).innerHTML =
+              "<h2>封闭 Shadow Root</h2><p>需要主世界钩子捕获。</p>"
+          }
+        },
+      )
+    </script>
+  </body>
+</html>

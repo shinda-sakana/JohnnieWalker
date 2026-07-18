@@ -14,7 +14,10 @@ describe("document session orchestration", () => {
       title: "Page",
       url: "https://example.com/page",
       metadata: {},
-      root: { tag: "body", children: [{ tag: "main", text: "Enough source evidence for distillation" }] },
+      root: {
+        tag: "body",
+        children: [{ tag: "main", text: "Enough source evidence for distillation" }],
+      },
     }
     const bytes = Buffer.from(JSON.stringify(capture))
     const explore = vi.fn(async (snapshot, options) => {
@@ -30,13 +33,27 @@ describe("document session orchestration", () => {
         url: snapshot.url,
         classification: snapshot.classification!,
         evidence: [
-          { nodeId: snapshot.root.children[0].id, role: "main", content: "Enough source evidence for distillation" },
+          {
+            nodeId: snapshot.root.children[0].id,
+            role: "main",
+            content: "Enough source evidence for distillation",
+          },
         ],
         inaccessible: [],
       }
     })
     const distill = vi.fn(async () => ({
-      cards: [{ id: "card-1", title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [], favorite: false, preference: null }],
+      cards: [
+        {
+          id: "card-1",
+          title: "Card",
+          summary: "Summary",
+          keyPoints: ["Point"],
+          tags: [],
+          favorite: false,
+          preference: null,
+        },
+      ],
       domain: "example.com",
       domainSkillChanges: [],
     }))
@@ -67,7 +84,12 @@ describe("document session orchestration", () => {
   it("categorizes background failures without losing the snapshot", async () => {
     const db = createDatabase(":memory:")
     databases.push(db)
-    const capture = { title: "Page", url: "https://example.com", metadata: {}, root: { tag: "body", text: "Content" } }
+    const capture = {
+      title: "Page",
+      url: "https://example.com",
+      metadata: {},
+      root: { tag: "body", text: "Content" },
+    }
     const bytes = Buffer.from(JSON.stringify(capture))
     const sessions = createDocumentSessionService(db, {
       explore: async () => {
@@ -75,7 +97,11 @@ describe("document session orchestration", () => {
       },
       distill: vi.fn(),
     })
-    const upload = sessions.createUpload({ title: "Page", url: "https://example.com", expectedSize: bytes.length })
+    const upload = sessions.createUpload({
+      title: "Page",
+      url: "https://example.com",
+      expectedSize: bytes.length,
+    })
     sessions.putChunk(upload.snapshotId, 0, bytes)
     const started = sessions.completeUpload(upload.snapshotId, {
       chunks: 1,

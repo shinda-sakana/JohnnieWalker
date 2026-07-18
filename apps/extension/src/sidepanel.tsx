@@ -112,10 +112,7 @@ export default function SidePanel() {
         <button className={mode === "diff" ? "active" : ""} onClick={() => setMode("diff")}>
           本次变化
         </button>
-        <button
-          className={mode === "document" ? "active" : ""}
-          onClick={() => setMode("document")}
-        >
+        <button className={mode === "document" ? "active" : ""} onClick={() => setMode("document")}>
           当前文档
         </button>
       </nav>

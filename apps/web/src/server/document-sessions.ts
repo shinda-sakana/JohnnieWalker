@@ -17,14 +17,22 @@ export function createDocumentSessionService(
       snapshot: SnapshotTree,
       options: { cursorSecret: string; onEvent?: (event: DocumentAgentEvent) => void },
     ) => Promise<DistillationContext>
-    distill: (page: { title: string; url: string; content: string; description?: string }) => Promise<DistillResult>
+    distill: (page: {
+      title: string
+      url: string
+      content: string
+      description?: string
+    }) => Promise<DistillResult>
     schedule?: (work: () => void) => void
     cursorSecret?: string
   },
 ) {
   const explore = dependencies.explore ?? runDocumentAgent
   const schedule = dependencies.schedule ?? (work => setImmediate(work))
-  const cursorSecret = dependencies.cursorSecret ?? process.env.DOCUMENT_CURSOR_SECRET ?? "browser-distill-local-cursors"
+  const cursorSecret =
+    dependencies.cursorSecret ??
+    process.env.DOCUMENT_CURSOR_SECRET ??
+    "browser-distill-local-cursors"
   const pending = new Set<Promise<void>>()
 
   const run = async (sessionId: string) => {
@@ -44,7 +52,10 @@ export function createDocumentSessionService(
           db.addDocumentReadEvent(sessionId, event)
           const current = db.getDocumentReadSession(sessionId)!
           db.updateDocumentReadSession(sessionId, {
-            phase: event.type === "finish_reading" ? "Finalizing evidence" : event.type.replace(/_/g, " "),
+            phase:
+              event.type === "finish_reading"
+                ? "Finalizing evidence"
+                : event.type.replace(/_/g, " "),
             toolCalls: current.toolCalls + 1,
             characters: current.characters + event.characters,
           })
@@ -56,7 +67,10 @@ export function createDocumentSessionService(
         finalContext: context,
       })
       const content = context.evidence
-        .map(item => `<evidence node-id="${item.nodeId}" role="${item.role ?? "content"}">\n${item.content}\n</evidence>`)
+        .map(
+          item =>
+            `<evidence node-id="${item.nodeId}" role="${item.role ?? "content"}">\n${item.content}\n</evidence>`,
+        )
         .join("\n\n")
       const result = await dependencies.distill({
         title: context.title,

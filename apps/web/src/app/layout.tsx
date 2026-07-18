@@ -8,7 +8,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <html lang="zh-CN">
       <body>
         <header>
-          <Link href="/" className="brand">Browser Distill</Link>
+          <Link href="/" className="brand">
+            Browser Distill
+          </Link>
           <nav>
             <Link href="/">概览</Link>
             <Link href="/cards">卡片</Link>

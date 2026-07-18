@@ -9,7 +9,8 @@
     "build": "pnpm -r build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "smoke:deepseek": "pnpm --filter @browser-distill/web smoke:deepseek"
+    "smoke:deepseek": "pnpm --filter @browser-distill/web smoke:deepseek",
+    "smoke:progressive": "pnpm --filter @browser-distill/web smoke:progressive"
   },
   "devDependencies": {
     "prettier": "^3.9.5",

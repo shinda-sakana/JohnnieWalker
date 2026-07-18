@@ -1,5 +1,7 @@
 import type { FeedbackPatch, KnowledgeCard, PageInput } from "@browser-distill/shared"
+
 const base = "http://127.0.0.1:3000/api"
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
@@ -14,6 +16,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) throw new Error(data.error ?? "请求失败")
   return data
 }
+
 export type DomainSkillPreview = {
   id: string
   domain: string
@@ -23,6 +26,7 @@ export type DomainSkillPreview = {
   expandedMarkdown: string
   latestDiff: { value: string; type: "added" | "removed" | "unchanged" }[]
 }
+
 export type DistillSession = {
   id?: string
   snapshotId?: string
@@ -35,6 +39,7 @@ export type DistillSession = {
   createdAt?: number
   updatedAt?: number
 }
+
 export const api = {
   health: () => request<{ ok: boolean }>("/health"),
   distill: (page: PageInput) =>
