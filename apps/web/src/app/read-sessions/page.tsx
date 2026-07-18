@@ -6,9 +6,14 @@ export const dynamic = "force-dynamic"
 export default function ReadSessionsPage() {
   return (
     <>
-      <h1>文档读取会话</h1>
-      <p className="muted">检查快照探索过程、模型工具调用、披露字符数与失败原因。</p>
-      <ReadSessionExplorer initialSessions={runtime().db.listDocumentReadSessions()} />
+      <div className="session-hero">
+        <div>
+          <span className="eyebrow">Agent observability</span>
+          <h1>蒸馏会话</h1>
+          <p className="muted">回放模型对话、文档访问路径、证据返回与最终知识产物。</p>
+        </div>
+      </div>
+      <ReadSessionExplorer initialSessions={runtime().documentSessions.listSessions()} />
     </>
   )
 }

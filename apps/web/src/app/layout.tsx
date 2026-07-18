@@ -15,7 +15,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <Link href="/">概览</Link>
             <Link href="/cards">卡片</Link>
             <Link href="/knowledge-skills">知识 Skills</Link>
-            <Link href="/read-sessions">读取会话</Link>
+            <Link href="/read-sessions">蒸馏会话</Link>
             <Link href="/skills">偏好 Skills</Link>
             <Link href="/settings">设置</Link>
           </nav>
