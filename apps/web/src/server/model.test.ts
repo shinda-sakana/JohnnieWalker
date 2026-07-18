@@ -1,0 +1,71 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const { generateText, jsonOutput } = vi.hoisted(() => ({
+  generateText: vi.fn(),
+  jsonOutput: { type: "json" },
+}))
+
+vi.mock("ai", () => ({
+  generateText,
+  Output: { json: () => jsonOutput },
+}))
+
+vi.mock("@ai-sdk/openai", () => ({
+  createOpenAI: () => ({ chat: () => ({}) }),
+}))
+
+import { createDeepSeekGateway } from "./model"
+
+describe("DeepSeek model gateway", () => {
+  beforeEach(() => generateText.mockReset())
+
+  it("uses the provider's JSON output instead of parsing malformed response text", async () => {
+    const output = {
+      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
+      skillOperations: [
+        {
+          operation: "create",
+          slug: "json-output",
+          name: "JSON output",
+          summary: "Structured response",
+          files: { "SKILL.md": '# JSON output\n\nA "quoted" value.' },
+          changeSummary: "Created",
+        },
+      ],
+    }
+    generateText.mockResolvedValue({
+      output,
+      text: '{\n  "files": { "SKILL.md": "# Broken\nA "quoted" value" }\n}',
+    })
+
+    await expect(createDeepSeekGateway("test-key").distill("Distill this page")).resolves.toEqual(
+      output,
+    )
+    expect(generateText).toHaveBeenCalledWith(expect.objectContaining({ output: jsonOutput }))
+  })
+
+  it("retries once when the model returns JSON that violates the result schema", async () => {
+    const validOutput = {
+      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
+      skillOperations: [
+        {
+          operation: "create",
+          slug: "retry-output",
+          name: "Retry output",
+          summary: "Valid second response",
+          files: { "SKILL.md": "# Retry output\n" },
+          changeSummary: "Created",
+        },
+      ],
+    }
+    generateText
+      .mockResolvedValueOnce({ output: { cards: validOutput.cards, skillOperations: [] } })
+      .mockResolvedValueOnce({ output: validOutput })
+
+    await expect(createDeepSeekGateway("test-key").distill("Distill this page")).resolves.toEqual(
+      validOutput,
+    )
+    expect(generateText).toHaveBeenCalledTimes(2)
+    expect(generateText.mock.calls[1][0].prompt).toMatch(/previous response was invalid/i)
+  })
+})
