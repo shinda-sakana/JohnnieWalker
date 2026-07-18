@@ -35,6 +35,7 @@ export function createDocumentSessionService(
     }) => Promise<DistillResult>
     schedule?: (work: () => void) => void
     cursorSecret?: string
+    publish?: (sessionId: string) => void
   },
 ) {
   const explore = dependencies.explore ?? runDocumentAgent
@@ -44,9 +45,17 @@ export function createDocumentSessionService(
     process.env.DOCUMENT_CURSOR_SECRET ??
     "browser-distill-local-cursors"
   const pending = new Set<Promise<void>>()
+  const publish = (sessionId: string) => {
+    try {
+      dependencies.publish?.(sessionId)
+    } catch (error) {
+      console.error("Failed to publish document session update", error)
+    }
+  }
   const persistMessage = (sessionId: string, message: DocumentAgentMessage) => {
     try {
       db.addDocumentAgentMessage(sessionId, message)
+      publish(sessionId)
     } catch (error) {
       console.error("Failed to persist document Agent message", error)
     }
@@ -58,6 +67,7 @@ export function createDocumentSessionService(
         status: "reading",
         phase: "Analyzing structure",
       })
+      publish(sessionId)
       const stored = db.getDocumentSnapshot(session.snapshotId)
       if (!stored) throw new Error("Document snapshot not found")
       const capture = captureDocumentSchema.parse(stored.document)
@@ -84,6 +94,7 @@ export function createDocumentSessionService(
             toolCalls: current.toolCalls + 1,
             characters: current.characters + event.characters,
           })
+          publish(sessionId)
         },
         onMessage: message => persistMessage(sessionId, message),
       })
@@ -92,6 +103,7 @@ export function createDocumentSessionService(
         phase: "Distilling knowledge",
         finalContext: context,
       })
+      publish(sessionId)
       const content = context.evidence
         .map(
           item =>
@@ -110,6 +122,7 @@ export function createDocumentSessionService(
         phase: "Completed",
         result,
       })
+      publish(sessionId)
       persistMessage(sessionId, {
         stepIndex: Number.MAX_SAFE_INTEGER,
         role: "assistant",
@@ -130,6 +143,7 @@ export function createDocumentSessionService(
         phase: current?.status === "distilling" ? "Distillation failed" : "Reading failed",
         error: message,
       })
+      publish(sessionId)
     }
   }
 
@@ -153,6 +167,7 @@ export function createDocumentSessionService(
     completeUpload(snapshotId: string, input: { chunks: number; hash: string }) {
       db.finalizeDocumentSnapshot(snapshotId, input.chunks, input.hash)
       const session = db.createDocumentReadSession(snapshotId)
+      publish(session.id)
       queue(session.id)
       return { snapshotId, sessionId: session.id }
     },
@@ -160,6 +175,7 @@ export function createDocumentSessionService(
       const previous = db.getDocumentReadSession(sessionId)
       if (!previous) throw new Error("Document read session not found")
       const session = db.createDocumentReadSession(previous.snapshotId)
+      publish(session.id)
       queue(session.id)
       return { snapshotId: previous.snapshotId, sessionId: session.id }
     },

@@ -20,12 +20,14 @@
 ### Task 1: Session notifier and version cursor
 
 **Files:**
+
 - Create: `apps/web/src/server/session-events.ts`
 - Create: `apps/web/src/server/session-events.test.ts`
 - Modify: `packages/db/src/index.ts`
 - Modify: `packages/db/src/repository.test.ts`
 
 **Interfaces:**
+
 - Produces: `createSessionEventHub(): { publish(sessionId): void; subscribe(sessionId, listener): () => void }`.
 - Produces: `getDocumentReadSessionCursor(sessionId): string | undefined` from the database.
 
@@ -38,11 +40,13 @@
 ### Task 2: Publish persisted orchestration changes
 
 **Files:**
+
 - Modify: `apps/web/src/server/document-sessions.ts`
 - Modify: `apps/web/src/server/document-sessions.test.ts`
 - Modify: `apps/web/src/server/runtime.ts`
 
 **Interfaces:**
+
 - Consumes: event hub `publish(sessionId)`.
 - Produces: document session service that notifies after each persisted state, event, or message change.
 
@@ -55,12 +59,14 @@
 ### Task 3: SSE snapshot stream
 
 **Files:**
+
 - Create: `apps/web/src/server/session-stream.ts`
 - Create: `apps/web/src/server/session-stream.test.ts`
 - Create: `apps/web/src/app/api/distill-sessions/[id]/events/route.ts`
 - Modify: `apps/web/src/server/runtime.ts`
 
 **Interfaces:**
+
 - Produces: `createSessionSnapshotStream({ sessionId, signal, getDetail, getCursor, subscribe, heartbeatMs, pollMs })`.
 - Produces: SSE events `snapshot`, `complete`, and heartbeat comments.
 
@@ -73,11 +79,13 @@
 ### Task 4: Client live-session state
 
 **Files:**
+
 - Create: `apps/web/src/app/read-sessions/live-session.ts`
 - Create: `apps/web/src/app/read-sessions/live-session.test.ts`
 - Modify: `apps/web/src/app/read-sessions/read-session-explorer.tsx`
 
 **Interfaces:**
+
 - Produces pure `mergeSessionSnapshot` and connection-state helpers.
 - Consumes browser `EventSource` in a React effect tied to selected session ID.
 
@@ -90,11 +98,13 @@
 ### Task 5: Live console presentation
 
 **Files:**
+
 - Modify: `apps/web/src/app/read-sessions/read-session-explorer.tsx`
 - Modify: `apps/web/src/app/globals.css`
 - Modify: `apps/web/src/app/read-sessions/live-session.test.ts`
 
 **Interfaces:**
+
 - Consumes: connection state and new-record count from Task 4.
 - Produces: connection badge, active phase, animated records, and non-intrusive new-record affordance.
 
@@ -106,6 +116,7 @@
 ### Task 6: Full verification
 
 **Files:**
+
 - Modify only files required by verification findings.
 
 - [ ] Run `pnpm format` and `pnpm format:check`.

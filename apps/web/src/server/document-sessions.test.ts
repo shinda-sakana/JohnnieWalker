@@ -72,7 +72,8 @@ describe("document session orchestration", () => {
       domain: "example.com",
       domainSkillChanges: [],
     }))
-    const sessions = createDocumentSessionService(db, { explore, distill })
+    const publish = vi.fn()
+    const sessions = createDocumentSessionService(db, { explore, distill, publish })
     const upload = sessions.createUpload({
       title: capture.title,
       url: capture.url,
@@ -116,6 +117,8 @@ describe("document session orchestration", () => {
     })
     expect(sessions.listSessions({ status: "succeeded", domain: "example.com" })).toHaveLength(1)
     expect(sessions.listSessions({ status: "failed" })).toHaveLength(0)
+    expect(publish).toHaveBeenCalledWith(started.sessionId)
+    expect(publish.mock.calls.length).toBeGreaterThanOrEqual(5)
   })
 
   it("categorizes background failures without losing the snapshot", async () => {
@@ -154,5 +157,45 @@ describe("document session orchestration", () => {
     expect(db.listDocumentAgentMessages(started.sessionId)).toEqual([
       expect.objectContaining({ kind: "error", content: { message: "model unavailable" } }),
     ])
+  })
+
+  it("does not fail distillation when a live update listener fails", async () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const db = createDatabase(":memory:")
+    databases.push(db)
+    const capture = {
+      title: "Page",
+      url: "https://example.com",
+      metadata: {},
+      root: { tag: "body", text: "Content" },
+    }
+    const bytes = Buffer.from(JSON.stringify(capture))
+    const sessions = createDocumentSessionService(db, {
+      explore: async snapshot => ({
+        title: snapshot.title,
+        url: snapshot.url,
+        classification: snapshot.classification!,
+        evidence: [{ nodeId: snapshot.root.id, content: "Content" }],
+        inaccessible: [],
+      }),
+      distill: async () => ({ cards: [], domain: "example.com", domainSkillChanges: [] }),
+      publish: () => {
+        throw new Error("notification failed")
+      },
+    })
+    const upload = sessions.createUpload({
+      title: capture.title,
+      url: capture.url,
+      expectedSize: bytes.length,
+    })
+    sessions.putChunk(upload.snapshotId, 0, bytes)
+    const started = sessions.completeUpload(upload.snapshotId, {
+      chunks: 1,
+      hash: createHash("sha256").update(bytes).digest("hex"),
+    })
+    await sessions.waitForIdle()
+    expect(sessions.getSession(started.sessionId)?.status).toBe("succeeded")
+    expect(report).toHaveBeenCalled()
+    report.mockRestore()
   })
 })

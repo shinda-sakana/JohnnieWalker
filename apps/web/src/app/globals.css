@@ -419,6 +419,7 @@ label {
 .status-dot.distilling {
   background: #7da8ff;
   box-shadow: 0 0 0 4px #7da8ff18;
+  animation: live-pulse 1.6s ease-in-out infinite;
 }
 .session-workspace {
   display: grid;
@@ -457,6 +458,24 @@ label {
   color: #9eb1d6;
   font-size: 12px;
   text-transform: capitalize;
+}
+.live-connection {
+  padding: 3px 8px;
+  border: 1px solid #3a4d71;
+  border-radius: 999px;
+  color: #a8b6d1;
+  background: #18233a;
+  font-size: 10px;
+}
+.live-connection.live {
+  border-color: #297a5b;
+  color: #73e5b2;
+  background: #123326;
+}
+.live-connection.fallback {
+  border-color: #8a6731;
+  color: #ffd17d;
+  background: #362914;
 }
 .session-metrics span {
   display: grid;
@@ -506,6 +525,9 @@ label {
   display: grid;
   gap: 14px;
   padding-left: 26px;
+  max-height: 70vh;
+  overflow: auto;
+  scroll-behavior: smooth;
 }
 .agent-timeline::before {
   content: "";
@@ -518,6 +540,28 @@ label {
 }
 .timeline-entry {
   position: relative;
+  animation: timeline-arrive 240ms ease-out;
+}
+.new-records {
+  position: sticky;
+  z-index: 3;
+  top: 8px;
+  justify-self: center;
+  border-color: #507dd2;
+  color: white;
+  background: #31599f;
+  box-shadow: 0 8px 24px #05091488;
+}
+@keyframes timeline-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+@keyframes live-pulse {
+  50% {
+    box-shadow: 0 0 0 7px #7da8ff08;
+  }
 }
 .timeline-node {
   position: absolute;

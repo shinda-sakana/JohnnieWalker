@@ -5,6 +5,7 @@ import { createDatabase } from "@browser-distill/db"
 import { createDeepSeekGateway } from "./model"
 import { createServices } from "./services"
 import { createDocumentSessionService } from "./document-sessions"
+import { createSessionEventHub } from "./session-events"
 
 const globalRuntime = globalThis as typeof globalThis & {
   __browserDistill?: ReturnType<typeof makeRuntime>
@@ -16,10 +17,12 @@ function makeRuntime() {
   mkdirSync(dirname(path), { recursive: true })
   const db = createDatabase(path)
   const services = createServices(db, createDeepSeekGateway())
+  const sessionEvents = createSessionEventHub()
   const documentSessions = createDocumentSessionService(db, {
     distill: page => services.distillPage(page),
+    publish: sessionId => sessionEvents.publish(sessionId),
   })
-  return { db, services, documentSessions }
+  return { db, services, documentSessions, sessionEvents }
 }
 export function runtime() {
   return (globalRuntime.__browserDistill ??= makeRuntime())

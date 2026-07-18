@@ -1,7 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { mergeSessionSnapshot, shouldFollowTimeline } from "./live-session"
 import {
   buildTimeline,
   filterTimeline,
@@ -70,6 +71,13 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
   const [resultTab, setResultTab] = useState<"evidence" | "cards" | "skills">("evidence")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [connection, setConnection] = useState<"connecting" | "live" | "fallback" | "complete">(
+    "connecting",
+  )
+  const [newRecords, setNewRecords] = useState(0)
+  const timelineRef = useRef<HTMLDivElement>(null)
+  const timelineEndRef = useRef<HTMLDivElement>(null)
+  const previousTimelineLength = useRef(0)
   const session = sessions.find(item => item.id === selected)
   const domains = useMemo(
     () => [...new Set(sessions.map(item => item.snapshot?.domain).filter(Boolean))] as string[],
@@ -102,8 +110,52 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
   }
 
   useEffect(() => {
-    if (selected) void inspect(selected)
-  }, [])
+    if (!selected) return
+    void inspect(selected)
+    setConnection("connecting")
+    const source = new EventSource(`/api/distill-sessions/${selected}/events`)
+    let fallback: ReturnType<typeof setInterval> | undefined
+    source.onopen = () => {
+      setConnection("live")
+      if (fallback) clearInterval(fallback)
+      fallback = undefined
+    }
+    source.addEventListener("snapshot", event => {
+      try {
+        const next = JSON.parse((event as MessageEvent).data) as Detail
+        setDetail(next)
+        setSessions(current => mergeSessionSnapshot(current, next))
+      } catch {
+        setConnection("fallback")
+      }
+    })
+    source.addEventListener("complete", () => {
+      setConnection("complete")
+      if (fallback) clearInterval(fallback)
+      fallback = undefined
+      source.close()
+    })
+    source.onerror = () => {
+      setConnection("fallback")
+      fallback ??= setInterval(() => void inspect(selected), 5_000)
+    }
+    return () => {
+      source.close()
+      if (fallback) clearInterval(fallback)
+    }
+  }, [selected])
+
+  useEffect(() => {
+    const added = timeline.length - previousTimelineLength.current
+    const container = timelineRef.current
+    if (added > 0 && container) {
+      if (shouldFollowTimeline(container)) {
+        timelineEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+        setNewRecords(0)
+      } else setNewRecords(current => current + added)
+    }
+    previousTimelineLength.current = timeline.length
+  }, [timeline.length])
 
   async function rerun() {
     if (!selected) return
@@ -153,7 +205,7 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
             <button
               className={item.id === selected ? "selected" : ""}
               key={item.id}
-              onClick={() => void inspect(item.id)}
+              onClick={() => setSelected(item.id)}
             >
               <div className="session-list-head">
                 <span className={`status-dot ${item.status}`} />
@@ -179,6 +231,15 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                 <div>
                   <div className="session-kicker">
                     <span className={`status-dot ${session.status}`} />
+                    <span className={`live-connection ${connection}`}>
+                      {connection === "live"
+                        ? "实时"
+                        : connection === "fallback"
+                          ? "重连中"
+                          : connection === "complete"
+                            ? "已结束"
+                            : "连接中"}
+                    </span>
                     {session.status} · {session.phase}
                   </div>
                   <h2>{detail?.snapshot?.title ?? session.snapshot?.title ?? "蒸馏会话"}</h2>
@@ -241,7 +302,25 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                 ))}
               </div>
             </div>
-            <div className="agent-timeline">
+            <div
+              className="agent-timeline"
+              ref={timelineRef}
+              onScroll={() => {
+                if (timelineRef.current && shouldFollowTimeline(timelineRef.current))
+                  setNewRecords(0)
+              }}
+            >
+              {newRecords > 0 && (
+                <button
+                  className="new-records"
+                  onClick={() => {
+                    timelineEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+                    setNewRecords(0)
+                  }}
+                >
+                  {newRecords} 条新记录
+                </button>
+              )}
               {timeline.length === 0 && (
                 <div className="empty-state">
                   该筛选下暂无记录。历史会话可能只包含文档访问事件。
@@ -278,6 +357,7 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                   </article>
                 )
               })}
+              <div ref={timelineEndRef} />
             </div>
 
             <section className="session-results panel">
