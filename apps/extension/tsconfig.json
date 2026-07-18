@@ -1,0 +1,1 @@
+{ "extends": "../../tsconfig.base.json", "compilerOptions": { "jsx": "react-jsx", "types": ["chrome"] }, "include": ["**/*.ts","**/*.tsx", ".plasmo/index.d.ts"] }

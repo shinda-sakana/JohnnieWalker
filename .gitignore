@@ -1,0 +1,11 @@
+.env
+node_modules/
+.next/
+.plasmo/
+build/
+data/
+*.db
+*.db-shm
+*.db-wal
+coverage/
+.DS_Store

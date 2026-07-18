@@ -1,0 +1,19 @@
+{
+  "name": "browser-distill",
+  "private": true,
+  "packageManager": "pnpm@10.14.0",
+  "scripts": {
+    "dev": "pnpm --filter @browser-distill/web dev",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build",
+    "smoke:deepseek": "pnpm --filter @browser-distill/web smoke:deepseek"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "ai": "^7.0.31"
+  }
+}
