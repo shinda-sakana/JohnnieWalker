@@ -1,0 +1,127 @@
+import type { DistillDatabase } from "@browser-distill/db"
+import {
+  buildSnapshot,
+  captureDocumentSchema,
+  classifyPage,
+  type DistillationContext,
+  type SnapshotTree,
+} from "@browser-distill/document-reader"
+import { runDocumentAgent, type DocumentAgentEvent } from "./document-agent"
+
+type DistillResult = { cards: unknown[]; domain: string; domainSkillChanges: unknown[] }
+
+export function createDocumentSessionService(
+  db: DistillDatabase,
+  dependencies: {
+    explore?: (
+      snapshot: SnapshotTree,
+      options: { cursorSecret: string; onEvent?: (event: DocumentAgentEvent) => void },
+    ) => Promise<DistillationContext>
+    distill: (page: { title: string; url: string; content: string; description?: string }) => Promise<DistillResult>
+    schedule?: (work: () => void) => void
+    cursorSecret?: string
+  },
+) {
+  const explore = dependencies.explore ?? runDocumentAgent
+  const schedule = dependencies.schedule ?? (work => setImmediate(work))
+  const cursorSecret = dependencies.cursorSecret ?? process.env.DOCUMENT_CURSOR_SECRET ?? "browser-distill-local-cursors"
+  const pending = new Set<Promise<void>>()
+
+  const run = async (sessionId: string) => {
+    try {
+      const session = db.updateDocumentReadSession(sessionId, {
+        status: "reading",
+        phase: "Analyzing structure",
+      })
+      const stored = db.getDocumentSnapshot(session.snapshotId)
+      if (!stored) throw new Error("Document snapshot not found")
+      const capture = captureDocumentSchema.parse(stored.document)
+      const snapshot = buildSnapshot(capture)
+      snapshot.classification = classifyPage(snapshot)
+      const context = await explore(snapshot, {
+        cursorSecret,
+        onEvent: event => {
+          db.addDocumentReadEvent(sessionId, event)
+          const current = db.getDocumentReadSession(sessionId)!
+          db.updateDocumentReadSession(sessionId, {
+            phase: event.type === "finish_reading" ? "Finalizing evidence" : event.type.replace(/_/g, " "),
+            toolCalls: current.toolCalls + 1,
+            characters: current.characters + event.characters,
+          })
+        },
+      })
+      db.updateDocumentReadSession(sessionId, {
+        status: "distilling",
+        phase: "Distilling knowledge",
+        finalContext: context,
+      })
+      const content = context.evidence
+        .map(item => `<evidence node-id="${item.nodeId}" role="${item.role ?? "content"}">\n${item.content}\n</evidence>`)
+        .join("\n\n")
+      const result = await dependencies.distill({
+        title: context.title,
+        url: context.url,
+        description: `Snapshot classification: ${context.classification.kind}`,
+        content,
+      })
+      db.updateDocumentReadSession(sessionId, {
+        status: "succeeded",
+        phase: "Completed",
+        result,
+      })
+    } catch (error) {
+      const current = db.getDocumentReadSession(sessionId)
+      db.updateDocumentReadSession(sessionId, {
+        status: "failed",
+        phase: current?.status === "distilling" ? "Distillation failed" : "Reading failed",
+        error: error instanceof Error ? error.message : "Unknown document session error",
+      })
+    }
+  }
+
+  const queue = (sessionId: string) => {
+    let task: Promise<void>
+    task = new Promise<void>(resolve => {
+      schedule(() => void run(sessionId).finally(() => resolve()))
+    }).finally(() => {
+      pending.delete(task)
+    })
+    pending.add(task)
+  }
+
+  return {
+    createUpload(input: { title: string; url: string; expectedSize: number; chunkSize?: number }) {
+      return db.createDocumentSnapshotUpload(input)
+    },
+    putChunk(snapshotId: string, index: number, bytes: Uint8Array) {
+      return db.putDocumentSnapshotChunk(snapshotId, index, bytes)
+    },
+    completeUpload(snapshotId: string, input: { chunks: number; hash: string }) {
+      db.finalizeDocumentSnapshot(snapshotId, input.chunks, input.hash)
+      const session = db.createDocumentReadSession(snapshotId)
+      queue(session.id)
+      return { snapshotId, sessionId: session.id }
+    },
+    rerun(sessionId: string) {
+      const previous = db.getDocumentReadSession(sessionId)
+      if (!previous) throw new Error("Document read session not found")
+      const session = db.createDocumentReadSession(previous.snapshotId)
+      queue(session.id)
+      return { snapshotId: previous.snapshotId, sessionId: session.id }
+    },
+    getSession(id: string) {
+      return db.getDocumentReadSession(id)
+    },
+    listSessions() {
+      return db.listDocumentReadSessions()
+    },
+    events(id: string) {
+      return db.listDocumentReadEvents(id)
+    },
+    async waitForIdle() {
+      while (pending.size) await Promise.all([...pending])
+    },
+  }
+}
+
+export type DocumentSessionService = ReturnType<typeof createDocumentSessionService>

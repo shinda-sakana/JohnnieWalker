@@ -1,0 +1,92 @@
+import { createHash } from "node:crypto"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { createDatabase } from "@browser-distill/db"
+import { createDocumentSessionService } from "./document-sessions"
+
+describe("document session orchestration", () => {
+  const databases: ReturnType<typeof createDatabase>[] = []
+  afterEach(() => databases.splice(0).forEach(db => db.close()))
+
+  it("finalizes an upload, explores asynchronously, and persists the distillation result", async () => {
+    const db = createDatabase(":memory:")
+    databases.push(db)
+    const capture = {
+      title: "Page",
+      url: "https://example.com/page",
+      metadata: {},
+      root: { tag: "body", children: [{ tag: "main", text: "Enough source evidence for distillation" }] },
+    }
+    const bytes = Buffer.from(JSON.stringify(capture))
+    const explore = vi.fn(async (snapshot, options) => {
+      options.onEvent?.({
+        type: "read_content",
+        input: { nodeId: snapshot.root.children[0].id },
+        outputSummary: "read main",
+        nodeIds: [snapshot.root.children[0].id],
+        characters: 40,
+      })
+      return {
+        title: snapshot.title,
+        url: snapshot.url,
+        classification: snapshot.classification!,
+        evidence: [
+          { nodeId: snapshot.root.children[0].id, role: "main", content: "Enough source evidence for distillation" },
+        ],
+        inaccessible: [],
+      }
+    })
+    const distill = vi.fn(async () => ({
+      cards: [{ id: "card-1", title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [], favorite: false, preference: null }],
+      domain: "example.com",
+      domainSkillChanges: [],
+    }))
+    const sessions = createDocumentSessionService(db, { explore, distill })
+    const upload = sessions.createUpload({
+      title: capture.title,
+      url: capture.url,
+      expectedSize: bytes.length,
+      chunkSize: bytes.length,
+    })
+    sessions.putChunk(upload.snapshotId, 0, bytes)
+    const started = sessions.completeUpload(upload.snapshotId, {
+      chunks: 1,
+      hash: createHash("sha256").update(bytes).digest("hex"),
+    })
+    expect(started.sessionId).toBeTruthy()
+
+    await sessions.waitForIdle()
+    const completed = sessions.getSession(started.sessionId)
+    expect(completed).toMatchObject({ status: "succeeded", phase: "Completed", toolCalls: 1 })
+    expect(completed?.result).toMatchObject({ domain: "example.com" })
+    expect(explore).toHaveBeenCalledOnce()
+    expect(distill).toHaveBeenCalledWith(
+      expect.objectContaining({ content: expect.stringContaining("Enough source evidence") }),
+    )
+  })
+
+  it("categorizes background failures without losing the snapshot", async () => {
+    const db = createDatabase(":memory:")
+    databases.push(db)
+    const capture = { title: "Page", url: "https://example.com", metadata: {}, root: { tag: "body", text: "Content" } }
+    const bytes = Buffer.from(JSON.stringify(capture))
+    const sessions = createDocumentSessionService(db, {
+      explore: async () => {
+        throw new Error("model unavailable")
+      },
+      distill: vi.fn(),
+    })
+    const upload = sessions.createUpload({ title: "Page", url: "https://example.com", expectedSize: bytes.length })
+    sessions.putChunk(upload.snapshotId, 0, bytes)
+    const started = sessions.completeUpload(upload.snapshotId, {
+      chunks: 1,
+      hash: createHash("sha256").update(bytes).digest("hex"),
+    })
+    await sessions.waitForIdle()
+    expect(sessions.getSession(started.sessionId)).toMatchObject({
+      status: "failed",
+      phase: "Reading failed",
+      error: "model unavailable",
+    })
+    expect(db.getDocumentSnapshot(upload.snapshotId)?.document).toEqual(capture)
+  })
+})

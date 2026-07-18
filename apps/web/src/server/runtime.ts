@@ -4,6 +4,7 @@ import { config } from "dotenv"
 import { createDatabase } from "@browser-distill/db"
 import { createDeepSeekGateway } from "./model"
 import { createServices } from "./services"
+import { createDocumentSessionService } from "./document-sessions"
 
 const globalRuntime = globalThis as typeof globalThis & {
   __browserDistill?: ReturnType<typeof makeRuntime>
@@ -14,7 +15,9 @@ function makeRuntime() {
   const path = process.env.DATABASE_PATH ?? resolve(process.cwd(), "data/browser-distill.db")
   mkdirSync(dirname(path), { recursive: true })
   const db = createDatabase(path)
-  return { db, services: createServices(db, createDeepSeekGateway()) }
+  const services = createServices(db, createDeepSeekGateway())
+  const documentSessions = createDocumentSessionService(db, { distill: page => services.distillPage(page) })
+  return { db, services, documentSessions }
 }
 export function runtime() {
   return (globalRuntime.__browserDistill ??= makeRuntime())
