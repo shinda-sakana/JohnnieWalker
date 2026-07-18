@@ -98,6 +98,19 @@ describe("document session orchestration", () => {
     expect(distill).toHaveBeenCalledWith(
       expect.objectContaining({ content: expect.stringContaining("Enough source evidence") }),
     )
+    expect(sessions.getSessionDetail(started.sessionId)).toMatchObject({
+      snapshot: {
+        title: "Page",
+        url: "https://example.com/page",
+        domain: "example.com",
+      },
+      session: { status: "succeeded" },
+      messages: expect.arrayContaining([expect.objectContaining({ kind: "completion" })]),
+      events: expect.arrayContaining([expect.objectContaining({ type: "read_content" })]),
+      result: { domain: "example.com" },
+    })
+    expect(sessions.listSessions({ status: "succeeded", domain: "example.com" })).toHaveLength(1)
+    expect(sessions.listSessions({ status: "failed" })).toHaveLength(0)
   })
 
   it("categorizes background failures without losing the snapshot", async () => {

@@ -155,8 +155,38 @@ export function createDocumentSessionService(
     getSession(id: string) {
       return db.getDocumentReadSession(id)
     },
-    listSessions() {
-      return db.listDocumentReadSessions()
+    listSessions(filters: { status?: string; domain?: string } = {}) {
+      return db
+        .listDocumentReadSessions()
+        .map(session => {
+          const metadata = db.getDocumentSnapshotMetadata(session.snapshotId)
+          const domain = metadata ? new URL(metadata.url).hostname : ""
+          return {
+            ...session,
+            snapshot: metadata ? { ...metadata, domain } : undefined,
+          }
+        })
+        .filter(
+          session =>
+            (!filters.status || session.status === filters.status) &&
+            (!filters.domain || session.snapshot?.domain === filters.domain),
+        )
+    },
+    getSessionDetail(id: string) {
+      const session = db.getDocumentReadSession(id)
+      if (!session) return undefined
+      const metadata = db.getDocumentSnapshotMetadata(session.snapshotId)
+      const snapshot = metadata
+        ? { ...metadata, domain: new URL(metadata.url).hostname }
+        : undefined
+      return {
+        session,
+        snapshot,
+        messages: db.listDocumentAgentMessages(id),
+        events: db.listDocumentReadEvents(id),
+        finalContext: session.finalContext,
+        result: session.result,
+      }
     },
     events(id: string) {
       return db.listDocumentReadEvents(id)

@@ -495,6 +495,23 @@ export class DistillDatabase {
     }
   }
 
+  getDocumentSnapshotMetadata(snapshotId: string) {
+    const row = this.sqlite
+      .prepare(
+        "SELECT id,title,url,content_hash,created_at,completed_at FROM document_snapshots WHERE id=? AND status='ready'",
+      )
+      .get(snapshotId) as any
+    if (!row) return undefined
+    return {
+      id: row.id as string,
+      title: row.title as string,
+      url: row.url as string,
+      hash: row.content_hash as string,
+      createdAt: row.created_at as number,
+      completedAt: row.completed_at as number,
+    }
+  }
+
   private mapDocumentReadSession(row: any): DocumentReadSession {
     return {
       id: row.id,
