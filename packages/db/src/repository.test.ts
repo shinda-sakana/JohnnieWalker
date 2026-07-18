@@ -151,6 +151,31 @@ describe("document snapshot sessions", () => {
       type: "list_children",
       characters: 500,
     })
+    db.addDocumentAgentMessage(session.id, {
+      stepIndex: 0,
+      role: "assistant",
+      kind: "tool-call",
+      content: { input: { nodeId: "comments" } },
+      toolName: "list_children",
+      toolCallId: "call-1",
+    })
+    db.addDocumentAgentMessage(session.id, {
+      stepIndex: 0,
+      role: "tool",
+      kind: "tool-result",
+      content: { text: "x".repeat(300_000) },
+      toolName: "list_children",
+      toolCallId: "call-1",
+    })
+    const messages = db.listDocumentAgentMessages(session.id)
+    expect(messages.map(message => message.kind)).toEqual(["tool-call", "tool-result"])
+    expect(messages[0]).toMatchObject({
+      stepIndex: 0,
+      role: "assistant",
+      toolName: "list_children",
+      toolCallId: "call-1",
+    })
+    expect(messages[1].content).toMatchObject({ truncated: true, originalCharacters: 300_011 })
     expect(db.createDocumentReadSession(upload.snapshotId).id).not.toBe(session.id)
     db.close()
   })

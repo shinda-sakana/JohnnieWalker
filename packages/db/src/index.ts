@@ -47,6 +47,29 @@ export type DocumentReadSession = {
   updatedAt: number
   completedAt?: number
 }
+export type AgentMessage = {
+  id: number
+  sessionId: string
+  stepIndex: number
+  role: "system" | "user" | "assistant" | "tool"
+  kind: "prompt" | "model-text" | "tool-call" | "tool-result" | "completion" | "error"
+  content: unknown
+  toolName?: string
+  toolCallId?: string
+  createdAt: number
+}
+
+const AGENT_MESSAGE_LIMIT = 256 * 1024
+
+function serializeAgentContent(content: unknown) {
+  const serialized = JSON.stringify(content)
+  if (serialized.length <= AGENT_MESSAGE_LIMIT) return serialized
+  return JSON.stringify({
+    truncated: true,
+    originalCharacters: serialized.length,
+    preview: serialized.slice(0, AGENT_MESSAGE_LIMIT),
+  })
+}
 
 export class DistillDatabase {
   constructor(private readonly sqlite: Database.Database) {
@@ -67,8 +90,10 @@ export class DistillDatabase {
       CREATE TABLE IF NOT EXISTS document_snapshot_chunks (snapshot_id TEXT NOT NULL REFERENCES document_snapshots(id) ON DELETE CASCADE, chunk_index INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(snapshot_id,chunk_index));
       CREATE TABLE IF NOT EXISTS document_read_sessions (id TEXT PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES document_snapshots(id), status TEXT NOT NULL, phase TEXT NOT NULL, tool_calls INTEGER NOT NULL DEFAULT 0, characters INTEGER NOT NULL DEFAULT 0, error TEXT, final_context_json TEXT, result_json TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER);
       CREATE TABLE IF NOT EXISTS document_read_events (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES document_read_sessions(id), type TEXT NOT NULL, input_json TEXT NOT NULL, output_summary TEXT NOT NULL, node_ids_json TEXT NOT NULL, characters INTEGER NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS document_agent_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES document_read_sessions(id), step_index INTEGER NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, content_json TEXT NOT NULL, tool_name TEXT, tool_call_id TEXT, created_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS document_read_sessions_snapshot_idx ON document_read_sessions(snapshot_id,created_at);
       CREATE INDEX IF NOT EXISTS document_read_events_session_idx ON document_read_events(session_id,id);
+      CREATE INDEX IF NOT EXISTS document_agent_messages_session_idx ON document_agent_messages(session_id,id);
       INSERT OR IGNORE INTO settings VALUES (1, 1, 60);
     `)
   }
@@ -587,6 +612,46 @@ export class DistillDatabase {
       nodeIds: JSON.parse(row.node_ids_json) as string[],
       characters: row.characters as number,
       createdAt: row.created_at as number,
+    }))
+  }
+
+  addDocumentAgentMessage(
+    sessionId: string,
+    message: Omit<AgentMessage, "id" | "sessionId" | "createdAt">,
+  ) {
+    if (!this.getDocumentReadSession(sessionId)) throw new Error("Document read session not found")
+    const result = this.sqlite
+      .prepare(
+        "INSERT INTO document_agent_messages (session_id,step_index,role,kind,content_json,tool_name,tool_call_id,created_at) VALUES (?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        sessionId,
+        message.stepIndex,
+        message.role,
+        message.kind,
+        serializeAgentContent(message.content),
+        message.toolName ?? null,
+        message.toolCallId ?? null,
+        Date.now(),
+      )
+    return Number(result.lastInsertRowid)
+  }
+
+  listDocumentAgentMessages(sessionId: string): AgentMessage[] {
+    return (
+      this.sqlite
+        .prepare("SELECT * FROM document_agent_messages WHERE session_id=? ORDER BY id")
+        .all(sessionId) as any[]
+    ).map(row => ({
+      id: row.id,
+      sessionId: row.session_id,
+      stepIndex: row.step_index,
+      role: row.role,
+      kind: row.kind,
+      content: JSON.parse(row.content_json),
+      toolName: row.tool_name ?? undefined,
+      toolCallId: row.tool_call_id ?? undefined,
+      createdAt: row.created_at,
     }))
   }
 }
