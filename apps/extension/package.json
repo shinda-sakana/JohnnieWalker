@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@browser-distill/document-reader": "workspace:*",
     "@browser-distill/shared": "workspace:*",
     "plasmo": "latest",
     "react": "^18.3.1",

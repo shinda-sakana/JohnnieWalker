@@ -24,6 +24,9 @@ importers:
 
   apps/extension:
     dependencies:
+      '@browser-distill/document-reader':
+        specifier: workspace:*
+        version: link:../../packages/document-reader
       '@browser-distill/shared':
         specifier: workspace:*
         version: link:../../packages/shared

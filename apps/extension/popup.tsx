@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react"
 import type { KnowledgeCard } from "@browser-distill/shared"
 import { api } from "./src/api"
+import { captureCurrentDocument } from "./src/document-capture"
 import { extractCurrentPage } from "./src/extract"
+import { uploadSnapshot } from "./src/snapshot-upload"
 import "./style.css"
 export default function Popup() {
   const [online, setOnline] = useState(false),
@@ -23,10 +25,24 @@ export default function Popup() {
     setBusy(true)
     setError("")
     try {
-      const page = await extractCurrentPage(),
-        result = await api.distill(page)
-      setCards(result.cards)
-      void chrome.runtime.sendMessage({ type: "distill-complete", url: page.url }).catch(() => {})
+      const capture = await captureCurrentDocument()
+      try {
+        const session = await uploadSnapshot(capture)
+        void chrome.runtime
+          .sendMessage({
+            type: "distill-session-started",
+            url: capture.url,
+            sessionId: session.sessionId,
+          })
+          .catch(() => {})
+      } catch (snapshotError) {
+        if (!(snapshotError instanceof Error) || !snapshotError.message.includes("404"))
+          throw snapshotError
+        const page = await extractCurrentPage(),
+          result = await api.distill(page)
+        setCards(result.cards)
+        void chrome.runtime.sendMessage({ type: "distill-complete", url: page.url }).catch(() => {})
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "蒸馏失败")
     } finally {
