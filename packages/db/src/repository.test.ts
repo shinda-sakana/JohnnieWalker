@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { createHash } from "node:crypto"
 import { createDatabase, type DistillDatabase } from "./index"
 
 describe("DistillDatabase", () => {
@@ -87,5 +88,70 @@ describe("DistillDatabase", () => {
     const skill = db.getDomainSkill("example.com", "topic")!
     expect(skill.currentVersion.files["SKILL.md"]).toBe("# One\n")
     expect(skill.versions).toHaveLength(3)
+  })
+})
+
+describe("document snapshot sessions", () => {
+  it("persists idempotent chunks, finalizes an immutable snapshot, and records session events", () => {
+    const db = createDatabase(":memory:")
+    const payload = Buffer.from(
+      JSON.stringify({
+        title: "Page",
+        url: "https://example.com",
+        metadata: {},
+        root: { tag: "body", text: "Content" },
+      }),
+    )
+    const upload = db.createDocumentSnapshotUpload({
+      title: "Page",
+      url: "https://example.com",
+      expectedSize: payload.length,
+      chunkSize: 32,
+    })
+    const chunks = Array.from({ length: Math.ceil(payload.length / 32) }, (_, index) =>
+      payload.subarray(index * 32, (index + 1) * 32),
+    )
+    chunks.forEach((chunk, index) => {
+      db.putDocumentSnapshotChunk(upload.snapshotId, index, chunk)
+      db.putDocumentSnapshotChunk(upload.snapshotId, index, chunk)
+    })
+    expect(() =>
+      db.putDocumentSnapshotChunk(upload.snapshotId, 0, Buffer.from("different")),
+    ).toThrow("conflicts")
+
+    const snapshot = db.finalizeDocumentSnapshot(
+      upload.snapshotId,
+      chunks.length,
+      createHash("sha256").update(payload).digest("hex"),
+    )
+    expect(snapshot.document).toEqual(JSON.parse(payload.toString("utf8")))
+    expect(() =>
+      db.putDocumentSnapshotChunk(upload.snapshotId, chunks.length, Buffer.from("late")),
+    ).toThrow("not uploading")
+
+    const session = db.createDocumentReadSession(upload.snapshotId)
+    db.updateDocumentReadSession(session.id, {
+      status: "reading",
+      phase: "Reading comments",
+      toolCalls: 1,
+    })
+    db.addDocumentReadEvent(session.id, {
+      type: "list_children",
+      input: { nodeId: "comments" },
+      outputSummary: "30 comments",
+      nodeIds: ["comment-1"],
+      characters: 500,
+    })
+    expect(db.getDocumentReadSession(session.id)).toMatchObject({
+      status: "reading",
+      phase: "Reading comments",
+      toolCalls: 1,
+    })
+    expect(db.listDocumentReadEvents(session.id)[0]).toMatchObject({
+      type: "list_children",
+      characters: 500,
+    })
+    expect(db.createDocumentReadSession(upload.snapshotId).id).not.toBe(session.id)
+    db.close()
   })
 })

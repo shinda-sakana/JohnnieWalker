@@ -1,5 +1,6 @@
 import Database from "better-sqlite3"
 import { createHash, randomUUID } from "node:crypto"
+import { brotliCompressSync, brotliDecompressSync } from "node:zlib"
 import type { FeedbackPatch, KnowledgeCard, PageInput, Settings } from "@browser-distill/shared"
 
 type CardDraft = Omit<KnowledgeCard, "id" | "favorite" | "preference" | "createdAt">
@@ -31,6 +32,21 @@ export type DomainSkill = {
   currentVersion: DomainSkillVersion
   versions: DomainSkillVersion[]
 }
+export type DocumentReadStatus = "queued" | "reading" | "distilling" | "succeeded" | "failed"
+export type DocumentReadSession = {
+  id: string
+  snapshotId: string
+  status: DocumentReadStatus
+  phase: string
+  toolCalls: number
+  characters: number
+  error?: string
+  finalContext?: unknown
+  result?: unknown
+  createdAt: number
+  updatedAt: number
+  completedAt?: number
+}
 
 export class DistillDatabase {
   constructor(private readonly sqlite: Database.Database) {
@@ -47,6 +63,12 @@ export class DistillDatabase {
       CREATE TABLE IF NOT EXISTS domain_skills (id TEXT PRIMARY KEY, domain TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, summary TEXT NOT NULL, current_version_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(domain,slug));
       CREATE TABLE IF NOT EXISTS domain_skill_versions (id TEXT PRIMARY KEY, skill_id TEXT NOT NULL REFERENCES domain_skills(id), parent_version_id TEXT, files_json TEXT NOT NULL, content_hash TEXT NOT NULL, source_url TEXT NOT NULL, change_summary TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS domain_distill_runs (id TEXT PRIMARY KEY, domain TEXT NOT NULL, source_url TEXT NOT NULL, decisions_json TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS document_snapshots (id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, status TEXT NOT NULL, expected_size INTEGER NOT NULL, chunk_size INTEGER NOT NULL, content_hash TEXT, compressed_data BLOB, created_at INTEGER NOT NULL, completed_at INTEGER);
+      CREATE TABLE IF NOT EXISTS document_snapshot_chunks (snapshot_id TEXT NOT NULL REFERENCES document_snapshots(id) ON DELETE CASCADE, chunk_index INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(snapshot_id,chunk_index));
+      CREATE TABLE IF NOT EXISTS document_read_sessions (id TEXT PRIMARY KEY, snapshot_id TEXT NOT NULL REFERENCES document_snapshots(id), status TEXT NOT NULL, phase TEXT NOT NULL, tool_calls INTEGER NOT NULL DEFAULT 0, characters INTEGER NOT NULL DEFAULT 0, error TEXT, final_context_json TEXT, result_json TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER);
+      CREATE TABLE IF NOT EXISTS document_read_events (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES document_read_sessions(id), type TEXT NOT NULL, input_json TEXT NOT NULL, output_summary TEXT NOT NULL, node_ids_json TEXT NOT NULL, characters INTEGER NOT NULL, created_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS document_read_sessions_snapshot_idx ON document_read_sessions(snapshot_id,created_at);
+      CREATE INDEX IF NOT EXISTS document_read_events_session_idx ON document_read_events(session_id,id);
       INSERT OR IGNORE INTO settings VALUES (1, 1, 60);
     `)
   }
@@ -350,6 +372,222 @@ export class DistillDatabase {
       .prepare("INSERT INTO domain_distill_runs VALUES (?,?,?,?,?,?)")
       .run(id, domain, sourceUrl, JSON.stringify(decisions), status, Date.now())
     return id
+  }
+
+  createDocumentSnapshotUpload(input: {
+    title: string
+    url: string
+    expectedSize: number
+    chunkSize?: number
+  }) {
+    if (
+      !Number.isInteger(input.expectedSize) ||
+      input.expectedSize < 1 ||
+      input.expectedSize > 20 * 1024 * 1024
+    )
+      throw new Error("Snapshot size is outside the allowed range")
+    const id = randomUUID(),
+      chunkSize = Math.max(16, Math.min(input.chunkSize ?? 256 * 1024, 1024 * 1024))
+    this.sqlite
+      .prepare(
+        "INSERT INTO document_snapshots (id,title,url,status,expected_size,chunk_size,created_at) VALUES (?,?,?,?,?,?,?)",
+      )
+      .run(id, input.title, input.url, "uploading", input.expectedSize, chunkSize, Date.now())
+    return { snapshotId: id, chunkSize }
+  }
+
+  putDocumentSnapshotChunk(snapshotId: string, index: number, data: Uint8Array) {
+    if (!Number.isInteger(index) || index < 0) throw new Error("Invalid snapshot chunk index")
+    const snapshot = this.sqlite
+      .prepare("SELECT * FROM document_snapshots WHERE id=?")
+      .get(snapshotId) as any
+    if (!snapshot) throw new Error("Document snapshot not found")
+    if (snapshot.status !== "uploading") throw new Error("Document snapshot is not uploading")
+    const bytes = Buffer.from(data)
+    if (!bytes.length || bytes.length > snapshot.chunk_size)
+      throw new Error("Snapshot chunk size is invalid")
+    const existing = this.sqlite
+      .prepare("SELECT data FROM document_snapshot_chunks WHERE snapshot_id=? AND chunk_index=?")
+      .get(snapshotId, index) as { data: Buffer } | undefined
+    if (existing) {
+      if (!existing.data.equals(bytes))
+        throw new Error("Snapshot chunk conflicts with existing data")
+      return { ok: true, duplicate: true }
+    }
+    this.sqlite
+      .prepare("INSERT INTO document_snapshot_chunks VALUES (?,?,?)")
+      .run(snapshotId, index, bytes)
+    return { ok: true, duplicate: false }
+  }
+
+  finalizeDocumentSnapshot(snapshotId: string, expectedChunks: number, expectedHash: string) {
+    const snapshot = this.sqlite
+      .prepare("SELECT * FROM document_snapshots WHERE id=?")
+      .get(snapshotId) as any
+    if (!snapshot) throw new Error("Document snapshot not found")
+    if (snapshot.status === "ready") return this.getDocumentSnapshot(snapshotId)!
+    if (snapshot.status !== "uploading") throw new Error("Document snapshot is not uploading")
+    const chunks = this.sqlite
+      .prepare(
+        "SELECT chunk_index,data FROM document_snapshot_chunks WHERE snapshot_id=? ORDER BY chunk_index",
+      )
+      .all(snapshotId) as Array<{ chunk_index: number; data: Buffer }>
+    if (!Number.isInteger(expectedChunks) || expectedChunks < 1 || chunks.length !== expectedChunks)
+      throw new Error("Snapshot chunk count does not match")
+    if (chunks.some((chunk, index) => chunk.chunk_index !== index))
+      throw new Error("Snapshot chunks are incomplete")
+    const bytes = Buffer.concat(chunks.map(chunk => chunk.data))
+    if (bytes.length !== snapshot.expected_size) throw new Error("Snapshot size does not match")
+    const hash = createHash("sha256").update(bytes).digest("hex")
+    if (hash !== expectedHash) throw new Error("Snapshot hash does not match")
+    const document = JSON.parse(bytes.toString("utf8"))
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare(
+          "UPDATE document_snapshots SET status='ready',content_hash=?,compressed_data=?,completed_at=? WHERE id=?",
+        )
+        .run(hash, brotliCompressSync(bytes), Date.now(), snapshotId)
+      this.sqlite
+        .prepare("DELETE FROM document_snapshot_chunks WHERE snapshot_id=?")
+        .run(snapshotId)
+    })()
+    return { id: snapshotId, title: snapshot.title, url: snapshot.url, hash, document }
+  }
+
+  getDocumentSnapshot(snapshotId: string) {
+    const row = this.sqlite
+      .prepare("SELECT * FROM document_snapshots WHERE id=?")
+      .get(snapshotId) as any
+    if (!row || row.status !== "ready" || !row.compressed_data) return undefined
+    return {
+      id: row.id as string,
+      title: row.title as string,
+      url: row.url as string,
+      hash: row.content_hash as string,
+      document: JSON.parse(brotliDecompressSync(row.compressed_data).toString("utf8")),
+      createdAt: row.created_at as number,
+      completedAt: row.completed_at as number,
+    }
+  }
+
+  private mapDocumentReadSession(row: any): DocumentReadSession {
+    return {
+      id: row.id,
+      snapshotId: row.snapshot_id,
+      status: row.status,
+      phase: row.phase,
+      toolCalls: row.tool_calls,
+      characters: row.characters,
+      error: row.error ?? undefined,
+      finalContext: row.final_context_json ? JSON.parse(row.final_context_json) : undefined,
+      result: row.result_json ? JSON.parse(row.result_json) : undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      completedAt: row.completed_at ?? undefined,
+    }
+  }
+
+  createDocumentReadSession(snapshotId: string) {
+    if (!this.getDocumentSnapshot(snapshotId)) throw new Error("Document snapshot is not ready")
+    const id = randomUUID(),
+      now = Date.now()
+    this.sqlite
+      .prepare(
+        "INSERT INTO document_read_sessions (id,snapshot_id,status,phase,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+      )
+      .run(id, snapshotId, "queued", "Queued", now, now)
+    return this.getDocumentReadSession(id)!
+  }
+
+  updateDocumentReadSession(
+    id: string,
+    patch: Partial<
+      Pick<
+        DocumentReadSession,
+        "status" | "phase" | "toolCalls" | "characters" | "error" | "finalContext" | "result"
+      >
+    >,
+  ) {
+    const current = this.getDocumentReadSession(id)
+    if (!current) throw new Error("Document read session not found")
+    const status = patch.status ?? current.status,
+      terminal = status === "succeeded" || status === "failed"
+    this.sqlite
+      .prepare(
+        "UPDATE document_read_sessions SET status=?,phase=?,tool_calls=?,characters=?,error=?,final_context_json=?,result_json=?,updated_at=?,completed_at=? WHERE id=?",
+      )
+      .run(
+        status,
+        patch.phase ?? current.phase,
+        patch.toolCalls ?? current.toolCalls,
+        patch.characters ?? current.characters,
+        patch.error ?? current.error ?? null,
+        JSON.stringify(patch.finalContext ?? current.finalContext ?? null),
+        JSON.stringify(patch.result ?? current.result ?? null),
+        Date.now(),
+        terminal ? Date.now() : (current.completedAt ?? null),
+        id,
+      )
+    return this.getDocumentReadSession(id)!
+  }
+
+  getDocumentReadSession(id: string) {
+    const row = this.sqlite
+      .prepare("SELECT * FROM document_read_sessions WHERE id=?")
+      .get(id) as any
+    return row ? this.mapDocumentReadSession(row) : undefined
+  }
+
+  listDocumentReadSessions() {
+    return (
+      this.sqlite
+        .prepare("SELECT * FROM document_read_sessions ORDER BY created_at DESC")
+        .all() as any[]
+    ).map(row => this.mapDocumentReadSession(row))
+  }
+
+  addDocumentReadEvent(
+    sessionId: string,
+    event: {
+      type: string
+      input: unknown
+      outputSummary: string
+      nodeIds?: string[]
+      characters?: number
+    },
+  ) {
+    if (!this.getDocumentReadSession(sessionId)) throw new Error("Document read session not found")
+    const result = this.sqlite
+      .prepare(
+        "INSERT INTO document_read_events (session_id,type,input_json,output_summary,node_ids_json,characters,created_at) VALUES (?,?,?,?,?,?,?)",
+      )
+      .run(
+        sessionId,
+        event.type,
+        JSON.stringify(event.input),
+        event.outputSummary,
+        JSON.stringify(event.nodeIds ?? []),
+        event.characters ?? 0,
+        Date.now(),
+      )
+    return Number(result.lastInsertRowid)
+  }
+
+  listDocumentReadEvents(sessionId: string) {
+    return (
+      this.sqlite
+        .prepare("SELECT * FROM document_read_events WHERE session_id=? ORDER BY id")
+        .all(sessionId) as any[]
+    ).map(row => ({
+      id: row.id as number,
+      sessionId: row.session_id as string,
+      type: row.type as string,
+      input: JSON.parse(row.input_json),
+      outputSummary: row.output_summary as string,
+      nodeIds: JSON.parse(row.node_ids_json) as string[],
+      characters: row.characters as number,
+      createdAt: row.created_at as number,
+    }))
   }
 }
 
