@@ -151,4 +151,35 @@ describe("business services", () => {
     expect(updated.name).toBe("Databases")
     expect(updated.summary).toBe("Stable summary")
   })
+
+  it("completes successfully when a focused distillation updates skills without cards", async () => {
+    const { db } = setup()
+    const skillOnlyModel: ModelGateway = {
+      ...model,
+      async distill() {
+        return {
+          cards: [],
+          skillOperations: [
+            {
+              operation: "create" as const,
+              slug: "skill-only",
+              name: "Skill only",
+              summary: "A focused skill update",
+              files: { "SKILL.md": "# Skill only\n" },
+              changeSummary: "Created without cards",
+            },
+          ],
+        }
+      },
+    }
+    const services = createServices(db, skillOnlyModel, { materialize: async () => "test-path" })
+    const result = await services.distillPage({
+      title: "Focused update",
+      url: "https://example.com/focused",
+      content: "A sufficiently long readable page body for a focused update.",
+    })
+    expect(result.cards).toEqual([])
+    expect(result.domainSkillChanges).toHaveLength(1)
+    expect(db.listCards()).toEqual([])
+  })
 })

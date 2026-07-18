@@ -20,13 +20,15 @@ export const knowledgeCardSchema = z.object({
   createdAt: z.string().optional(),
 })
 
+const knowledgeCardDraftSchema = knowledgeCardSchema.omit({
+  id: true,
+  favorite: true,
+  preference: true,
+  createdAt: true,
+})
+
 export const distillResultSchema = z.object({
-  cards: z
-    .array(
-      knowledgeCardSchema.omit({ id: true, favorite: true, preference: true, createdAt: true }),
-    )
-    .min(1)
-    .max(12),
+  cards: z.array(knowledgeCardDraftSchema).min(1).max(12),
 })
 export const feedbackPatchSchema = z
   .object({
@@ -117,7 +119,7 @@ export const domainSkillOperationSchema = z
       })
   })
 export const domainDistillResultSchema = z.object({
-  cards: distillResultSchema.shape.cards,
+  cards: z.array(knowledgeCardDraftSchema).max(12),
   skillOperations: z.array(domainSkillOperationSchema).min(1).max(8),
 })
 

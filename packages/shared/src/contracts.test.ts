@@ -91,4 +91,21 @@ describe("shared contracts", () => {
     })
     expect(result.success).toBe(false)
   })
+
+  it("accepts no cards when the distillation still produces a valid skill operation", () => {
+    const result = domainDistillResultSchema.safeParse({
+      cards: [],
+      skillOperations: [
+        {
+          operation: "create",
+          slug: "focused-skill",
+          name: "Focused skill",
+          summary: "Knowledge requested directly by the user",
+          files: { "SKILL.md": "# Focused skill\n" },
+          changeSummary: "Created focused skill",
+        },
+      ],
+    })
+    expect(result.success).toBe(true)
+  })
 })
