@@ -1,4 +1,7 @@
 export * from "./contracts"
 export * from "./classifiers"
+export * from "./disclosure/cursor"
+export * from "./disclosure/reader"
 export * from "./parsers"
+export * from "./search"
 export * from "./snapshot/build"
