@@ -68,4 +68,21 @@ describe("DeepSeek model gateway", () => {
     expect(generateText).toHaveBeenCalledTimes(2)
     expect(generateText.mock.calls[1][0].prompt).toMatch(/previous response was invalid/i)
   })
+
+  it("accepts an update identified by skillId when the model omits the existing slug", async () => {
+    const output = {
+      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
+      skillOperations: [
+        {
+          operation: "update",
+          skillId: "existing-skill-id",
+          files: { "SKILL.md": "# Updated\n" },
+          changeSummary: "Updated existing skill",
+        },
+      ],
+    }
+    generateText.mockResolvedValue({ output })
+    await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toEqual(output)
+    expect(generateText).toHaveBeenCalledTimes(1)
+  })
 })

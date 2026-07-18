@@ -60,4 +60,35 @@ describe("shared contracts", () => {
 
     expect(result.success).toBe(true)
   })
+
+  it("accepts an update without a redundant slug when skillId identifies the existing skill", () => {
+    const result = domainDistillResultSchema.safeParse({
+      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
+      skillOperations: [
+        {
+          operation: "update",
+          skillId: "existing-skill-id",
+          files: { "SKILL.md": "# Updated topic\n" },
+          changeSummary: "Added new knowledge",
+        },
+      ],
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it("still requires a slug when creating a new skill", () => {
+    const result = domainDistillResultSchema.safeParse({
+      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
+      skillOperations: [
+        {
+          operation: "create",
+          name: "Topic",
+          summary: "Topic knowledge",
+          files: { "SKILL.md": "# Topic\n" },
+          changeSummary: "Created topic",
+        },
+      ],
+    })
+    expect(result.success).toBe(false)
+  })
 })

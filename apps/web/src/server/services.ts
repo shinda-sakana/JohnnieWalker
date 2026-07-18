@@ -78,7 +78,7 @@ export function createServices(
           if (!name || !summary) throw new Error("Domain skill metadata is incomplete")
           const applied = db.applyDomainSkillVersion({
             domain,
-            slug: current?.slug ?? operation.slug,
+            slug: current?.slug ?? operation.slug!,
             name,
             summary,
             files,

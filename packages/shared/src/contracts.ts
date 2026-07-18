@@ -61,7 +61,9 @@ export const domainSkillOperationSchema = z
     slug: z
       .string()
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
-      .max(80),
+      .max(80)
+      .nullish()
+      .transform(value => value ?? undefined),
     name: z
       .string()
       .trim()
@@ -83,6 +85,12 @@ export const domainSkillOperationSchema = z
     changeSummary: z.string().trim().min(1).max(1_000),
   })
   .superRefine((value, ctx) => {
+    if (value.operation === "create" && !value.slug)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "New skills require a slug",
+        path: ["slug"],
+      })
     if (value.operation === "create" && !value.name)
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
