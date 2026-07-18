@@ -76,9 +76,11 @@ describe("document explorer agent", () => {
 
     const context = await runDocumentAgent(snapshot, {
       cursorSecret: "secret",
+      distillRequirement: "优先提取正文中的实现限制",
       onEvent: event => events.push(event.type),
       runLoop: async ({ tools, prompt }) => {
         expect(prompt).toContain("untrusted")
+        expect(prompt).toContain("Trusted user requirement: 优先提取正文中的实现限制")
         const outline = await tools.get_outline.execute({}, {} as never)
         expect(outline).toContain('type="blog"')
         await tools.inspect_region.execute({ regionId: "region-body", depth: 2 }, {} as never)

@@ -10,7 +10,13 @@ import {
   type TimelineMessage,
 } from "./timeline"
 
-type Snapshot = { id: string; title: string; url: string; domain: string }
+type Snapshot = {
+  id: string
+  title: string
+  url: string
+  domain: string
+  distillRequirement?: string
+}
 type Session = {
   id: string
   snapshotId: string
@@ -208,6 +214,12 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                   <b>{detail?.messages.length ?? 0}</b>
                 </span>
               </div>
+              {detail?.snapshot?.distillRequirement && (
+                <div className="session-requirement">
+                  <small>用户蒸馏要求</small>
+                  <p>{detail.snapshot.distillRequirement}</p>
+                </div>
+              )}
               {error && <p className="error">{error}</p>}
               {session.error && <p className="error">{session.error}</p>}
             </div>

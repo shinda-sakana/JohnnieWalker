@@ -4,6 +4,7 @@ type UploadOptions = {
   fetcher?: typeof fetch
   baseUrl?: string
   onProgress?: (progress: { uploaded: number; total: number }) => void
+  distillRequirement?: string
 }
 
 async function json<T>(response: Response): Promise<T> {
@@ -21,7 +22,15 @@ async function sha256(value: Uint8Array) {
 export async function uploadSnapshot(capture: CaptureDocument, options: UploadOptions = {}) {
   const fetcher = options.fetcher ?? fetch
   const base = options.baseUrl ?? "http://127.0.0.1:3000/api"
-  const bytes = new TextEncoder().encode(JSON.stringify(capture))
+  const requirement = options.distillRequirement?.trim()
+  if (requirement && requirement.length > 2_000) throw new Error("蒸馏要求不能超过 2000 个字符")
+  const document = requirement
+    ? {
+        ...capture,
+        metadata: { ...capture.metadata, userDistillRequirement: requirement },
+      }
+    : capture
+  const bytes = new TextEncoder().encode(JSON.stringify(document))
   const created = await json<{ snapshotId: string; chunkSize: number }>(
     await fetcher(`${base}/document-snapshots`, {
       method: "POST",

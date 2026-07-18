@@ -11,6 +11,7 @@ export default function Popup() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [cards, setCards] = useState<KnowledgeCard[]>([])
+  const [distillRequirement, setDistillRequirement] = useState("")
 
   useEffect(() => {
     api
@@ -28,10 +29,11 @@ export default function Popup() {
     void openPanel().catch(() => {})
     setBusy(true)
     setError("")
+    const requirement = distillRequirement.trim() || undefined
     try {
       const capture = await captureCurrentDocument()
       try {
-        const session = await uploadSnapshot(capture)
+        const session = await uploadSnapshot(capture, { distillRequirement: requirement })
         void chrome.runtime
           .sendMessage({
             type: "distill-session-started",
@@ -43,7 +45,7 @@ export default function Popup() {
         if (!(snapshotError instanceof Error) || !snapshotError.message.includes("404"))
           throw snapshotError
         const page = await extractCurrentPage()
-        const result = await api.distill(page)
+        const result = await api.distill({ ...page, distillRequirement: requirement })
         setCards(result.cards)
         void chrome.runtime.sendMessage({ type: "distill-complete", url: page.url }).catch(() => {})
       }
@@ -79,6 +81,20 @@ export default function Popup() {
       <section className="hero">
         <h1>网页蒸馏</h1>
         <p>从当前页面逐步探索并萃取高信号知识。</p>
+        <label className="requirement-field">
+          <span>
+            蒸馏要求 <small>可选</small>
+          </span>
+          <textarea
+            value={distillRequirement}
+            maxLength={2_000}
+            rows={4}
+            disabled={busy}
+            onChange={event => setDistillRequirement(event.target.value)}
+            placeholder="例如：重点提取实现细节，并更新已有的安全设计 Skill"
+          />
+          <small className="character-count">{distillRequirement.length}/2000</small>
+        </label>
         <div className="panel-actions">
           <button className="primary" disabled={busy || !online} onClick={distill}>
             {busy ? "正在创建快照…" : "开始蒸馏"}

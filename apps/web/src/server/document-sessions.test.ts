@@ -13,7 +13,7 @@ describe("document session orchestration", () => {
     const capture = {
       title: "Page",
       url: "https://example.com/page",
-      metadata: {},
+      metadata: { userDistillRequirement: "重点关注数据库迁移风险" },
       root: {
         tag: "body",
         children: [{ tag: "main", text: "Enough source evidence for distillation" }],
@@ -21,6 +21,7 @@ describe("document session orchestration", () => {
     }
     const bytes = Buffer.from(JSON.stringify(capture))
     const explore = vi.fn(async (snapshot, options) => {
+      expect(options.distillRequirement).toBe("重点关注数据库迁移风险")
       options.onMessage?.({
         stepIndex: -1,
         role: "user",
@@ -96,13 +97,17 @@ describe("document session orchestration", () => {
     ])
     expect(explore).toHaveBeenCalledOnce()
     expect(distill).toHaveBeenCalledWith(
-      expect.objectContaining({ content: expect.stringContaining("Enough source evidence") }),
+      expect.objectContaining({
+        content: expect.stringContaining("Enough source evidence"),
+        distillRequirement: "重点关注数据库迁移风险",
+      }),
     )
     expect(sessions.getSessionDetail(started.sessionId)).toMatchObject({
       snapshot: {
         title: "Page",
         url: "https://example.com/page",
         domain: "example.com",
+        distillRequirement: "重点关注数据库迁移风险",
       },
       session: { status: "succeeded" },
       messages: expect.arrayContaining([expect.objectContaining({ kind: "completion" })]),

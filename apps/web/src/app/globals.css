@@ -469,6 +469,21 @@ label {
 .session-metrics b {
   font-size: 18px;
 }
+.session-requirement {
+  padding: 13px 15px;
+  border: 1px solid #42639b;
+  border-radius: 11px;
+  background: #15294c;
+}
+.session-requirement small {
+  color: #8fb6ff;
+  font-weight: 700;
+}
+.session-requirement p {
+  margin: 6px 0 0;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
 .filter-pills,
 .result-tabs {
   display: flex;

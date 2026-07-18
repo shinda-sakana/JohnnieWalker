@@ -95,6 +95,49 @@ footer button {
   display: grid;
   gap: 8px;
 }
+.requirement-field {
+  display: grid;
+  gap: 7px;
+  margin: 16px 0;
+  color: #dbe7ff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.requirement-field > span {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.requirement-field > span small {
+  color: #91a3c8;
+  font-weight: 400;
+}
+.requirement-field textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 11px;
+  resize: vertical;
+  color: #eef3ff;
+  line-height: 1.5;
+  border: 1px solid #405b8d;
+  border-radius: 10px;
+  outline: none;
+  background: #0b1428cc;
+  box-sizing: border-box;
+}
+.requirement-field textarea:focus {
+  border-color: #79a3ff;
+  box-shadow: 0 0 0 3px #5b8cff22;
+}
+.requirement-field textarea::placeholder {
+  color: #7182a5;
+}
+.character-count {
+  justify-self: end;
+  margin-top: -3px;
+  color: #8294b8;
+  font-weight: 400;
+}
 .panel-button {
   width: 100%;
   padding: 10px;

@@ -5,6 +5,7 @@ export const pageInputSchema = z.object({
   url: z.string().url(),
   content: z.string().trim().min(20).max(120_000),
   description: z.string().max(2_000).optional(),
+  distillRequirement: z.string().trim().min(1).max(2_000).optional(),
 })
 
 export const knowledgeCardSchema = z.object({

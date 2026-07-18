@@ -23,6 +23,7 @@ export function createDocumentSessionService(
         cursorSecret: string
         onEvent?: (event: DocumentAgentEvent) => void
         onMessage?: (message: DocumentAgentMessage) => void
+        distillRequirement?: string
       },
     ) => Promise<DistillationContext>
     distill: (page: {
@@ -30,6 +31,7 @@ export function createDocumentSessionService(
       url: string
       content: string
       description?: string
+      distillRequirement?: string
     }) => Promise<DistillResult>
     schedule?: (work: () => void) => void
     cursorSecret?: string
@@ -59,10 +61,18 @@ export function createDocumentSessionService(
       const stored = db.getDocumentSnapshot(session.snapshotId)
       if (!stored) throw new Error("Document snapshot not found")
       const capture = captureDocumentSchema.parse(stored.document)
+      const requirementValue = capture.metadata.userDistillRequirement
+      const distillRequirement =
+        typeof requirementValue === "string" && requirementValue.trim()
+          ? requirementValue.trim()
+          : undefined
+      if (distillRequirement && distillRequirement.length > 2_000)
+        throw new Error("Distillation requirement exceeds 2000 characters")
       const snapshot = buildSnapshot(capture)
       snapshot.classification = classifyPage(snapshot)
       const context = await explore(snapshot, {
         cursorSecret,
+        distillRequirement,
         onEvent: event => {
           db.addDocumentReadEvent(sessionId, event)
           const current = db.getDocumentReadSession(sessionId)!
@@ -93,6 +103,7 @@ export function createDocumentSessionService(
         url: context.url,
         description: `Snapshot classification: ${context.classification.kind}`,
         content,
+        distillRequirement,
       })
       db.updateDocumentReadSession(sessionId, {
         status: "succeeded",
@@ -176,8 +187,14 @@ export function createDocumentSessionService(
       const session = db.getDocumentReadSession(id)
       if (!session) return undefined
       const metadata = db.getDocumentSnapshotMetadata(session.snapshotId)
+      const stored = db.getDocumentSnapshot(session.snapshotId)
+      const requirementValue = stored?.document?.metadata?.userDistillRequirement
       const snapshot = metadata
-        ? { ...metadata, domain: new URL(metadata.url).hostname }
+        ? {
+            ...metadata,
+            domain: new URL(metadata.url).hostname,
+            distillRequirement: typeof requirementValue === "string" ? requirementValue : undefined,
+          }
         : undefined
       return {
         session,
