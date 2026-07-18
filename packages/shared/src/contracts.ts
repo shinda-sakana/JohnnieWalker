@@ -61,8 +61,20 @@ export const domainSkillOperationSchema = z
       .string()
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
       .max(80),
-    name: z.string().trim().min(1).max(120),
-    summary: z.string().trim().min(1).max(500),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .nullish()
+      .transform(value => value ?? undefined),
+    summary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .nullish()
+      .transform(value => value ?? undefined),
     files: z
       .record(z.string().min(1))
       .nullish()
@@ -70,6 +82,18 @@ export const domainSkillOperationSchema = z
     changeSummary: z.string().trim().min(1).max(1_000),
   })
   .superRefine((value, ctx) => {
+    if (value.operation === "create" && !value.name)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "New skills require a name",
+        path: ["name"],
+      })
+    if (value.operation === "create" && !value.summary)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "New skills require a summary",
+        path: ["summary"],
+      })
     if (value.operation !== "unchanged" && !value.files?.["SKILL.md"])
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

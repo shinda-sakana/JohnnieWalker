@@ -36,4 +36,28 @@ describe("shared contracts", () => {
     })
     expect(result.success).toBe(false)
   })
+
+  it("accepts an update that inherits existing skill metadata", () => {
+    const result = domainDistillResultSchema.safeParse({
+      cards: [
+        {
+          title: "Card",
+          summary: "Summary",
+          keyPoints: ["Point"],
+          tags: [],
+        },
+      ],
+      skillOperations: [
+        {
+          operation: "update",
+          skillId: "existing-skill-id",
+          slug: "topic",
+          files: { "SKILL.md": "# Updated topic\n" },
+          changeSummary: "Added new knowledge",
+        },
+      ],
+    })
+
+    expect(result.success).toBe(true)
+  })
 })

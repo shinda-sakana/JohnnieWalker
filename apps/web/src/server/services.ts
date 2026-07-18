@@ -72,12 +72,15 @@ export function createServices(
           if (operation.operation === "update" && (!current || current.domain !== domain))
             throw new Error("Domain skill update target is invalid")
           const files = validateSkillFiles(operation.files!),
-            before = current ? expandReferences(current.currentVersion.files) : ""
+            before = current ? expandReferences(current.currentVersion.files) : "",
+            name = operation.name ?? current?.name,
+            summary = operation.summary ?? current?.summary
+          if (!name || !summary) throw new Error("Domain skill metadata is incomplete")
           const applied = db.applyDomainSkillVersion({
             domain,
             slug: current?.slug ?? operation.slug,
-            name: operation.name,
-            summary: operation.summary,
+            name,
+            summary,
             files,
             sourceUrl: page.url,
             changeSummary: operation.changeSummary,

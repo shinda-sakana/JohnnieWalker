@@ -110,4 +110,45 @@ describe("business services", () => {
     expect(db.getDomainSkill("example.com", "databases")?.versions).toHaveLength(2)
     expect(result.domainSkillChanges[0].diff.some(part => part.type === "added")).toBe(true)
   })
+
+  it("inherits name and summary when an update omits unchanged metadata", async () => {
+    const { db } = setup()
+    const existing = db.applyDomainSkillVersion({
+      domain: "example.com",
+      slug: "databases",
+      name: "Databases",
+      summary: "Stable summary",
+      files: { "SKILL.md": "# Databases\n" },
+      sourceUrl: "https://example.com/one",
+      changeSummary: "Created",
+    }).skill
+    const updateModel: ModelGateway = {
+      ...model,
+      async distill() {
+        return {
+          cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
+          skillOperations: [
+            {
+              operation: "update" as const,
+              skillId: existing.id,
+              slug: existing.slug,
+              files: { "SKILL.md": "# Databases\n\nNew detail.\n" },
+              changeSummary: "Added detail",
+            },
+          ],
+        }
+      },
+    }
+    const services = createServices(db, updateModel, { materialize: async () => "test-path" })
+
+    await services.distillPage({
+      title: "Update",
+      url: "https://example.com/update",
+      content: "A sufficiently long readable page body.",
+    })
+
+    const updated = db.getDomainSkill("example.com", "databases")!
+    expect(updated.name).toBe("Databases")
+    expect(updated.summary).toBe("Stable summary")
+  })
 })

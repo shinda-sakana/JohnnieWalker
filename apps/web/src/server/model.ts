@@ -24,7 +24,7 @@ export function createDeepSeekGateway(apiKey = process.env.DEEPSEEK_API_KEY): Mo
       requireKey()
       const result = await generateText({
         model,
-        prompt: `${prompt}\n\nReturn only JSON with this exact shape: {"cards":[{"title":"...","summary":"...","keyPoints":["..."],"tags":["..."],"sourceContext":"..."}],"skillOperations":[{"operation":"create|update|unchanged","skillId":"required for update","slug":"lowercase-kebab-case","name":"...","summary":"...","files":{"SKILL.md":"# Markdown","references/topic.md":"# Detail"},"changeSummary":"..."}]}. For unchanged, omit files. For create/update, include the complete desired file set and keep detailed knowledge in references loaded from SKILL.md with distill:ref fences.`,
+        prompt: `${prompt}\n\nReturn only JSON with this exact shape: {"cards":[{"title":"...","summary":"...","keyPoints":["..."],"tags":["..."],"sourceContext":"..."}],"skillOperations":[{"operation":"create|update|unchanged","skillId":"required for update","slug":"lowercase-kebab-case","name":"required for create; optional for update","summary":"required for create; optional for update","files":{"SKILL.md":"# Markdown","references/topic.md":"# Detail"},"changeSummary":"..."}]}. For unchanged, omit files, name, and summary. For create/update, include the complete desired file set and keep detailed knowledge in references loaded from SKILL.md with distill:ref fences. Updates may omit name and summary to retain the existing metadata.`,
       })
       return domainDistillResultSchema.parse(parseJson(result.text))
     },
