@@ -12,6 +12,20 @@ describe("domain skill documents", () => {
     }
     expect(expandReferences(files)).toContain("Detail")
   })
+  it("normalizes linked distill references before validation and expansion", () => {
+    const files = {
+      "SKILL.md":
+        "# Main\n\n> [distill:ref](references/a.md)\n\n[distill:ref](references/b.md)\n\n[Read more](references/a.md)",
+      "references/a.md": "Quoted reference detail",
+      "references/b.md": "Plain reference detail",
+    }
+    const normalized = validateSkillFiles(files)
+    expect(normalized["SKILL.md"]).toContain("```distill:ref\nreferences/a.md\n```")
+    expect(normalized["SKILL.md"]).toContain("```distill:ref\nreferences/b.md\n```")
+    expect(normalized["SKILL.md"]).toContain("[Read more](references/a.md)")
+    expect(expandReferences(files)).toContain("Quoted reference detail")
+    expect(expandReferences(files)).toContain("Plain reference detail")
+  })
   it("rejects traversal and reference cycles", () => {
     expect(() => validateSkillFiles({ "SKILL.md": "```distill:ref\n../secret.md\n```" })).toThrow(
       "safe relative",
@@ -22,5 +36,8 @@ describe("domain skill documents", () => {
         "references/a.md": "```distill:ref\nSKILL.md\n```",
       }),
     ).toThrow("cycle")
+    expect(() => validateSkillFiles({ "SKILL.md": "> [distill:ref](../secret.md)" })).toThrow(
+      "safe relative",
+    )
   })
 })

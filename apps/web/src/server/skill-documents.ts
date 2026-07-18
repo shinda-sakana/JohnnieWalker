@@ -6,6 +6,19 @@ import { getDomain } from "tldts"
 import type { SkillFiles } from "@browser-distill/db"
 
 const refPattern = /```distill:ref\s*\n([^\n`]+)\s*\n```/g
+const linkedRefPattern = /^[ \t]*(?:>[ \t]*)?\[distill:ref\]\(([^)\n]+)\)[ \t]*$/gm
+
+export function normalizeDistillReferences(files: SkillFiles): SkillFiles {
+  return Object.fromEntries(
+    Object.entries(files).map(([path, content]) => [
+      path,
+      content.replace(
+        linkedRefPattern,
+        (_, raw) => `\`\`\`distill:ref\n${String(raw).trim()}\n\`\`\``,
+      ),
+    ]),
+  )
+}
 export function normalizeDomain(value: string) {
   const host = new URL(value).hostname.toLowerCase()
   return getDomain(host, { allowPrivateDomains: true }) ?? host
@@ -24,31 +37,32 @@ function safePath(path: string) {
   return normalized
 }
 export function validateSkillFiles(files: SkillFiles) {
-  if (!files["SKILL.md"]) throw new Error("SKILL.md is required")
-  for (const [path, content] of Object.entries(files)) {
+  const normalizedFiles = normalizeDistillReferences(files)
+  if (!normalizedFiles["SKILL.md"]) throw new Error("SKILL.md is required")
+  for (const [path, content] of Object.entries(normalizedFiles)) {
     safePath(path)
     if (typeof content !== "string" || !content.trim())
       throw new Error(`Skill file is empty: ${path}`)
     for (const match of content.matchAll(refPattern)) {
       const ref = safePath(match[1].trim())
-      if (!files[ref]) throw new Error(`Referenced file not found: ${ref}`)
+      if (!normalizedFiles[ref]) throw new Error(`Referenced file not found: ${ref}`)
     }
   }
-  return files
+  return normalizedFiles
 }
 export function expandReferences(
   files: SkillFiles,
   entry = "SKILL.md",
   stack: string[] = [],
 ): string {
-  validateSkillFiles(files)
+  const normalizedFiles = validateSkillFiles(files)
   const path = safePath(entry)
   if (stack.includes(path))
     throw new Error(`Reference cycle detected: ${[...stack, path].join(" -> ")}`)
   if (stack.length >= 8) throw new Error("Reference depth exceeds 8")
-  return files[path].replace(refPattern, (_, raw) => {
+  return normalizedFiles[path].replace(refPattern, (_, raw) => {
     const ref = safePath(String(raw).trim())
-    return `\n\n> Reference: \`${ref}\`\n\n${expandReferences(files, ref, [...stack, path])}\n\n> End reference: \`${ref}\`\n`
+    return `\n\n> Reference: \`${ref}\`\n\n${expandReferences(normalizedFiles, ref, [...stack, path])}\n\n> End reference: \`${ref}\`\n`
   })
 }
 export function createLineDiff(before: string, after: string) {
@@ -67,12 +81,12 @@ export async function materializeSkill(
   slug: string,
   files: SkillFiles,
 ) {
-  validateSkillFiles(files)
+  const normalizedFiles = validateSkillFiles(files)
   const target = resolve(root, domain, slug),
     temporary = `${target}.tmp-${randomUUID()}`,
     backup = `${target}.old-${randomUUID()}`
   await mkdir(temporary, { recursive: true })
-  for (const [path, content] of Object.entries(files)) {
+  for (const [path, content] of Object.entries(normalizedFiles)) {
     const output = join(temporary, ...safePath(path).split("/"))
     await mkdir(dirname(output), { recursive: true })
     await writeFile(output, content, "utf8")
