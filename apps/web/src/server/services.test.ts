@@ -3,28 +3,47 @@ import { createDatabase } from "@browser-distill/db"
 import { createServices, type ModelGateway } from "./services"
 
 const model: ModelGateway = {
-  async distill() { return { cards: [{ title: "Test card", summary: "Useful summary", keyPoints: ["Key point"], tags: ["test"] }] } },
+  async distill() { return { cards: [{ title: "Test card", summary: "Useful summary", keyPoints: ["Key point"], tags: ["test"] }],skillOperations:[{operation:"create",slug:"test-knowledge",name:"Test knowledge",summary:"Test domain knowledge",files:{"SKILL.md":"# Test knowledge\n"},changeSummary:"Created from test"}] } },
   async review() { return { skillName: "Personal interests", content: "Prefer practical testing details", rationale: "User liked testing" } }
 }
 
 describe("business services", () => {
   const databases: ReturnType<typeof createDatabase>[] = []
   afterEach(() => databases.splice(0).forEach(db => db.close()))
-  const setup = () => { const db=createDatabase(":memory:"); databases.push(db); return { db, services:createServices(db,model) } }
+  const setup = () => { const db=createDatabase(":memory:"); databases.push(db); return { db, services:createServices(db,model,{materialize:async()=>"test-path"}) } }
 
   it("distills and persists cards", async () => {
     const { db, services }=setup()
-    const cards=await services.distillPage({title:"Page",url:"https://example.com",content:"A sufficiently long readable page body."})
-    expect(cards[0].title).toBe("Test card")
+    const result=await services.distillPage({title:"Page",url:"https://example.com",content:"A sufficiently long readable page body."})
+    expect(result.cards[0].title).toBe("Test card")
     expect(db.listCards()).toHaveLength(1)
   })
 
   it("skips review without feedback and versions a skill after feedback", async () => {
     const { db, services }=setup()
     expect((await services.runReview("manual")).status).toBe("skipped")
-    const [card]=await services.distillPage({title:"Page",url:"https://example.com",content:"A sufficiently long readable page body."})
+    const [card]=(await services.distillPage({title:"Page",url:"https://example.com",content:"A sufficiently long readable page body."})).cards
     db.updateFeedback(card.id,{preference:"like"})
     expect((await services.runReview("manual")).status).toBe("succeeded")
     expect(db.listSkills()[0].versions[0].content).toContain("testing")
+  })
+
+  it("creates and then updates a domain knowledge skill",async()=>{
+    const {db}=setup()
+    let pass=0
+    const domainModel:ModelGateway={...model,async distill(){
+      pass++
+      return {
+        cards:[{title:"Card",summary:"Summary",keyPoints:["Point"],tags:[]}],
+        skillOperations:[pass===1
+          ?{operation:"create" as const,slug:"databases",name:"Databases",summary:"Database knowledge",files:{"SKILL.md":"# Databases\n"},changeSummary:"Created"}
+          :{operation:"update" as const,skillId:db.getDomainSkill("example.com","databases")!.id,slug:"databases",name:"Databases",summary:"Database knowledge",files:{"SKILL.md":"# Databases\n\nIndexes.\n"},changeSummary:"Added indexes"}]
+      }
+    }}
+    const services=createServices(db,domainModel,{materialize:async()=>"test-path"})
+    await services.distillPage({title:"One",url:"https://docs.example.com/one",content:"A sufficiently long readable page body."})
+    const result=await services.distillPage({title:"Two",url:"https://blog.example.com/two",content:"Another sufficiently long readable page body."})
+    expect(db.getDomainSkill("example.com","databases")?.versions).toHaveLength(2)
+    expect(result.domainSkillChanges[0].diff.some(part=>part.type==="added")).toBe(true)
   })
 })

@@ -1,10 +1,13 @@
 import Database from "better-sqlite3"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import type { FeedbackPatch, KnowledgeCard, PageInput, Settings } from "@browser-distill/shared"
 
 type CardDraft = Omit<KnowledgeCard, "id" | "favorite" | "preference" | "createdAt">
 export type StoredCard = KnowledgeCard & { id: string }
 type FeedbackEvent = { id: number; cardTitle: string; signal: "like" | "dislike" | "favorite" | "unfavorite"; createdAt: number }
+export type SkillFiles=Record<string,string>
+export type DomainSkillVersion={id:string;skillId:string;parentVersionId:string|null;files:SkillFiles;contentHash:string;sourceUrl:string;changeSummary:string;createdAt:number}
+export type DomainSkill={id:string;domain:string;slug:string;name:string;summary:string;currentVersionId:string;currentVersion:DomainSkillVersion;versions:DomainSkillVersion[]}
 
 export class DistillDatabase {
   constructor(private readonly sqlite: Database.Database) {
@@ -18,6 +21,9 @@ export class DistillDatabase {
       CREATE TABLE IF NOT EXISTS skill_versions (id TEXT PRIMARY KEY, skill_id TEXT NOT NULL REFERENCES skills(id), content TEXT NOT NULL, rationale TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, trigger TEXT NOT NULL, status TEXT NOT NULL, feedback_after INTEGER NOT NULL, feedback_through INTEGER NOT NULL, error TEXT, created_at INTEGER NOT NULL, completed_at INTEGER);
       CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), auto_review_enabled INTEGER NOT NULL, review_interval_minutes INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS domain_skills (id TEXT PRIMARY KEY, domain TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, summary TEXT NOT NULL, current_version_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(domain,slug));
+      CREATE TABLE IF NOT EXISTS domain_skill_versions (id TEXT PRIMARY KEY, skill_id TEXT NOT NULL REFERENCES domain_skills(id), parent_version_id TEXT, files_json TEXT NOT NULL, content_hash TEXT NOT NULL, source_url TEXT NOT NULL, change_summary TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS domain_distill_runs (id TEXT PRIMARY KEY, domain TEXT NOT NULL, source_url TEXT NOT NULL, decisions_json TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL);
       INSERT OR IGNORE INTO settings VALUES (1, 1, 60);
     `)
   }
@@ -68,6 +74,27 @@ export class DistillDatabase {
   createReview(trigger: "manual"|"scheduled", after: number, through: number) { const id=randomUUID(); this.sqlite.prepare("INSERT INTO reviews (id,trigger,status,feedback_after,feedback_through,created_at) VALUES (?,?,?,?,?,?)").run(id,trigger,"running",after,through,Date.now()); return id }
   finishReview(id:string,status:"succeeded"|"skipped"|"failed",error?:string){this.sqlite.prepare("UPDATE reviews SET status=?,error=?,completed_at=? WHERE id=?").run(status,error??null,Date.now(),id)}
   listReviews(){return this.sqlite.prepare("SELECT * FROM reviews ORDER BY created_at DESC").all()}
+
+  private mapDomainVersion(row:any):DomainSkillVersion{return {id:row.id,skillId:row.skill_id,parentVersionId:row.parent_version_id,files:JSON.parse(row.files_json),contentHash:row.content_hash,sourceUrl:row.source_url,changeSummary:row.change_summary,createdAt:row.created_at}}
+  listDomainSkills(domain?:string):DomainSkill[]{
+    const skills=(domain?this.sqlite.prepare("SELECT * FROM domain_skills WHERE domain=? ORDER BY updated_at DESC").all(domain):this.sqlite.prepare("SELECT * FROM domain_skills ORDER BY domain,updated_at DESC").all()) as any[]
+    const versions=this.sqlite.prepare("SELECT * FROM domain_skill_versions ORDER BY created_at DESC").all() as any[]
+    return skills.map(skill=>{const mapped=versions.filter(v=>v.skill_id===skill.id).map(v=>this.mapDomainVersion(v));return {id:skill.id,domain:skill.domain,slug:skill.slug,name:skill.name,summary:skill.summary,currentVersionId:skill.current_version_id,currentVersion:mapped.find(v=>v.id===skill.current_version_id)!,versions:mapped}})
+  }
+  getDomainSkill(domain:string,slug:string){return this.listDomainSkills(domain).find(skill=>skill.slug===slug)}
+  getDomainSkillById(id:string){return this.listDomainSkills().find(skill=>skill.id===id)}
+  getDomainSkillVersion(skillId:string,versionId:string){const row=this.sqlite.prepare("SELECT * FROM domain_skill_versions WHERE skill_id=? AND id=?").get(skillId,versionId) as any;return row?this.mapDomainVersion(row):undefined}
+  applyDomainSkillVersion(input:{domain:string;slug:string;name:string;summary:string;files:SkillFiles;sourceUrl:string;changeSummary:string}){
+    const canonical=JSON.stringify(Object.fromEntries(Object.entries(input.files).sort(([a],[b])=>a.localeCompare(b)))),hash=createHash("sha256").update(canonical).digest("hex"),now=Date.now()
+    let skill=this.getDomainSkill(input.domain,input.slug)
+    if(skill?.currentVersion.contentHash===hash){this.recordDomainDistillRun(input.domain,input.sourceUrl,[{operation:"unchanged",slug:input.slug}],"succeeded");return {skill,changed:false as const,version:undefined}}
+    const skillId=skill?.id??randomUUID(),versionId=randomUUID(),parent=skill?.currentVersionId??null
+    this.sqlite.transaction(()=>{if(!skill)this.sqlite.prepare("INSERT INTO domain_skills VALUES (?,?,?,?,?,?,?,?)").run(skillId,input.domain,input.slug,input.name,input.summary,versionId,now,now);this.sqlite.prepare("INSERT INTO domain_skill_versions VALUES (?,?,?,?,?,?,?,?)").run(versionId,skillId,parent,canonical,hash,input.sourceUrl,input.changeSummary,now);this.sqlite.prepare("UPDATE domain_skills SET name=?,summary=?,current_version_id=?,updated_at=? WHERE id=?").run(input.name,input.summary,versionId,now,skillId)})()
+    skill=this.getDomainSkill(input.domain,input.slug)!
+    return {skill,changed:true as const,version:skill.currentVersion}
+  }
+  restoreDomainSkillVersion(skillId:string,versionId:string){const skill=this.getDomainSkillById(skillId),version=this.getDomainSkillVersion(skillId,versionId);if(!skill||!version)throw new Error("Domain skill version not found");return this.applyDomainSkillVersion({domain:skill.domain,slug:skill.slug,name:skill.name,summary:skill.summary,files:version.files,sourceUrl:version.sourceUrl,changeSummary:`Restored version ${versionId}`})}
+  recordDomainDistillRun(domain:string,sourceUrl:string,decisions:unknown,status:string){const id=randomUUID();this.sqlite.prepare("INSERT INTO domain_distill_runs VALUES (?,?,?,?,?,?)").run(id,domain,sourceUrl,JSON.stringify(decisions),status,Date.now());return id}
 }
 
 export function createDatabase(path: string) { return new DistillDatabase(new Database(path)) }

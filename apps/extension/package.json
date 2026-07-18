@@ -1,9 +1,11 @@
 {
   "name": "@browser-distill/extension",
+  "displayName": "Browser Distill",
+  "description": "Distill webpages into evolving domain knowledge skills.",
   "version": "0.0.1",
   "private": true,
   "scripts": { "dev": "plasmo dev", "build": "plasmo build", "icon": "node scripts/create-icon.mjs", "test": "vitest run", "typecheck": "tsc --noEmit" },
   "dependencies": { "@browser-distill/shared": "workspace:*", "plasmo": "latest", "react": "^18.3.1", "react-dom": "^18.3.1" },
   "devDependencies": { "@types/chrome": "latest", "@types/react": "latest", "@types/react-dom": "latest", "sharp": "latest", "typescript": "^5.8.3", "vitest": "^3.2.4" },
-  "manifest": { "permissions": ["activeTab","scripting"], "host_permissions": ["http://127.0.0.1:3000/*","http://localhost:3000/*"] }
+  "manifest": { "permissions": ["activeTab","scripting","sidePanel","tabs"], "host_permissions": ["http://127.0.0.1:3000/*","http://localhost:3000/*"] }
 }

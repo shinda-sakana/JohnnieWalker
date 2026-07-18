@@ -33,7 +33,15 @@ pnpm --filter @browser-distill/extension build
 apps/extension/build/chrome-mv3-prod
 ```
 
-打开一篇正文网页，在扩展中点击“开始蒸馏”。卡片可收藏、喜欢或不喜欢；管理台可浏览卡片、编辑 Skills、立即复盘并配置自动复盘间隔。自动复盘默认启用，间隔 60 分钟；没有新反馈时不会调用模型。
+打开一篇正文网页，在扩展中点击“开始蒸馏”。Chrome 原生知识侧边栏会自动展开；它会随活动标签页切换域名，并展示该域名当前知识文档或本次红绿 Diff。同一域名可由模型维护多个 Skills。卡片可收藏、喜欢或不喜欢；管理台可浏览整篇 Markdown、展开 `distill:ref` references、对比或恢复版本，并管理偏好 Skills。自动偏好复盘默认启用，间隔 60 分钟；没有新反馈时不会调用模型。
+
+域名知识文件位于 `apps/web/data/skills/<domain>/<slug>/`，入口为 `SKILL.md`。详细内容可以这样渐进引用：
+
+````markdown
+```distill:ref
+references/topic.md
+```
+````
 
 ## 验证命令
 

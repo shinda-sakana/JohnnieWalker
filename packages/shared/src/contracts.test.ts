@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { knowledgeCardSchema, pageInputSchema } from "./index"
+import { domainDistillResultSchema, knowledgeCardSchema, pageInputSchema } from "./index"
 
 describe("shared contracts", () => {
   it("rejects a page without readable content", () => {
@@ -15,5 +15,10 @@ describe("shared contracts", () => {
       sourceContext: "Example section"
     })
     expect(parsed.keyPoints).toHaveLength(1)
+  })
+
+  it("requires complete files for domain skill updates",()=>{
+    const result=domainDistillResultSchema.safeParse({cards:[{title:"Card",summary:"Summary",keyPoints:["Point"],tags:[]}],skillOperations:[{operation:"update",skillId:"id",slug:"topic",name:"Topic",summary:"Summary",changeSummary:"updated"}]})
+    expect(result.success).toBe(false)
   })
 })
