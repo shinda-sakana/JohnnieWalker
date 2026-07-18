@@ -23,6 +23,18 @@ export type DomainSkillPreview = {
   expandedMarkdown: string
   latestDiff: { value: string; type: "added" | "removed" | "unchanged" }[]
 }
+export type DistillSession = {
+  id?: string
+  snapshotId?: string
+  status: "queued" | "reading" | "distilling" | "succeeded" | "failed"
+  phase: string
+  toolCalls: number
+  characters: number
+  error?: string
+  result?: unknown
+  createdAt?: number
+  updatedAt?: number
+}
 export const api = {
   health: () => request<{ ok: boolean }>("/health"),
   distill: (page: PageInput) =>
@@ -39,4 +51,6 @@ export const api = {
     request<{ domain: string; skills: DomainSkillPreview[] }>(
       `/domain-skills?url=${encodeURIComponent(url)}`,
     ),
+  session: (id: string) =>
+    request<{ session: DistillSession; events: unknown[] }>(`/distill-sessions/${id}`),
 }

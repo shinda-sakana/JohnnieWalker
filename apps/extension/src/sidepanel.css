@@ -87,3 +87,24 @@ nav .active {
 .error {
   color: #ff9b9b;
 }
+.session-status {
+  display: grid;
+  gap: 5px;
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid #345087;
+  border-radius: 10px;
+  background: #142445;
+}
+.session-status span {
+  color: #aebddd;
+  font-size: 12px;
+}
+.session-status.succeeded {
+  border-color: #287a57;
+  background: #123c2c;
+}
+.session-status.failed {
+  border-color: #91405a;
+  background: #4b1e2b;
+}
