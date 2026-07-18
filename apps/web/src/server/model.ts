@@ -3,15 +3,22 @@ import { generateText, Output } from "ai"
 import { domainDistillResultSchema, reviewResultSchema } from "@browser-distill/shared"
 import type { ModelGateway } from "./services"
 
+export function createDeepSeekModel(apiKey = process.env.DEEPSEEK_API_KEY) {
+  if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured")
+  const provider = createOpenAI({
+    apiKey,
+    baseURL: process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com",
+  })
+  return provider.chat(process.env.DEEPSEEK_MODEL ?? "deepseek-chat")
+}
+
 export function createDeepSeekGateway(apiKey = process.env.DEEPSEEK_API_KEY): ModelGateway {
   const requireKey = () => {
     if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured")
   }
-  const provider = createOpenAI({
-    apiKey: apiKey ?? "missing",
-    baseURL: process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com",
-  })
-  const model = provider.chat(process.env.DEEPSEEK_MODEL ?? "deepseek-chat")
+  const model = apiKey
+    ? createDeepSeekModel(apiKey)
+    : createOpenAI({ apiKey: "missing" }).chat("deepseek-chat")
   const generateJson = async <T>(prompt: string, parse: (value: unknown) => T): Promise<T> => {
     let retryFeedback = ""
     for (let attempt = 0; attempt < 2; attempt++) {
