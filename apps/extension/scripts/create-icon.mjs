@@ -10,4 +10,6 @@ const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
   <rect x="276" y="248" width="138" height="126" rx="22" fill="#eef3ff" stroke="#0b1020" stroke-width="12"/>
   <path d="M302 286h86M302 319h68M302 350h42" stroke="#315baf" stroke-width="14" stroke-linecap="round"/>
 </svg>`
-await sharp(Buffer.from(svg)).png().toFile(fileURLToPath(new URL("../assets/icon.png", import.meta.url)))
+await sharp(Buffer.from(svg))
+  .png()
+  .toFile(fileURLToPath(new URL("../assets/icon.png", import.meta.url)))

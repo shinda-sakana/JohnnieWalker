@@ -2,7 +2,35 @@
   "name": "@browser-distill/web",
   "version": "0.0.1",
   "private": true,
-  "scripts": { "dev": "next dev -H 127.0.0.1", "build": "next build", "start": "next start -H 127.0.0.1", "test": "vitest run", "typecheck": "tsc --noEmit", "smoke:deepseek": "tsx scripts/smoke-deepseek.ts" },
-  "dependencies": { "@ai-sdk/openai": "latest", "@browser-distill/db": "workspace:*", "@browser-distill/shared": "workspace:*", "ai": "^7.0.31", "diff": "latest", "dotenv": "latest", "next": "latest", "react": "latest", "react-dom": "latest", "react-markdown": "latest", "remark-gfm": "latest", "tldts": "latest", "zod": "^3.25.76" },
-  "devDependencies": { "@types/node": "latest", "@types/react": "latest", "@types/react-dom": "latest", "tsx": "latest", "typescript": "^5.8.3", "vitest": "^3.2.4" }
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "smoke:deepseek": "tsx scripts/smoke-deepseek.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "latest",
+    "@browser-distill/db": "workspace:*",
+    "@browser-distill/shared": "workspace:*",
+    "ai": "^7.0.31",
+    "diff": "latest",
+    "dotenv": "latest",
+    "next": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "react-markdown": "latest",
+    "remark-gfm": "latest",
+    "tldts": "latest",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "tsx": "latest",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
 }

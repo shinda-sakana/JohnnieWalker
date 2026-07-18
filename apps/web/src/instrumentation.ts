@@ -1,1 +1,6 @@
-export async function register(){if(process.env.NEXT_RUNTIME==="nodejs"){const {startScheduler}=await import("./server/runtime");startScheduler()}}
+export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { startScheduler } = await import("./server/runtime")
+    startScheduler()
+  }
+}

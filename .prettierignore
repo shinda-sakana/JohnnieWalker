@@ -1,0 +1,7 @@
+node_modules
+.next
+.plasmo
+build
+data
+coverage
+pnpm-lock.yaml

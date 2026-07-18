@@ -7,9 +7,12 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "smoke:deepseek": "pnpm --filter @browser-distill/web smoke:deepseek"
   },
   "devDependencies": {
+    "prettier": "^3.9.5",
     "typescript": "^5.8.3",
     "vitest": "^3.2.4"
   },

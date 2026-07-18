@@ -1,1 +1,89 @@
-:root{font-family:Inter,system-ui;color:#eaf0ff;background:#0b1020}*{box-sizing:border-box}body{margin:0}main{padding:18px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #273657;padding-bottom:14px}header h1{font-size:23px;margin:3px 0}header small{color:#8fb6ff}button,select{font:inherit;border:0;border-radius:8px;padding:8px 11px;background:#253657;color:white}select{width:100%;margin:16px 0}nav{display:flex;gap:8px;margin:16px 0}nav .active{background:#5b8cff}.title p,.empty{color:#9eadcb;line-height:1.5}.markdown-text{white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;color:#172033;border-radius:12px;padding:18px;line-height:1.7;font-family:ui-monospace,monospace}.diff{white-space:pre-wrap;overflow-wrap:anywhere;background:#080d18;padding:0;border-radius:10px}.diff span{display:block;padding:2px 10px}.diff .added{background:#123c2c;color:#b9f8d2}.diff .removed{background:#4b1e2b;color:#ffd0d9}.diff .unchanged{color:#aebbd3}.error{color:#ff9b9b}
+:root {
+  font-family: Inter, system-ui;
+  color: #eaf0ff;
+  background: #0b1020;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  padding: 18px;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #273657;
+  padding-bottom: 14px;
+}
+header h1 {
+  font-size: 23px;
+  margin: 3px 0;
+}
+header small {
+  color: #8fb6ff;
+}
+button,
+select {
+  font: inherit;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 11px;
+  background: #253657;
+  color: white;
+}
+select {
+  width: 100%;
+  margin: 16px 0;
+}
+nav {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0;
+}
+nav .active {
+  background: #5b8cff;
+}
+.title p,
+.empty {
+  color: #9eadcb;
+  line-height: 1.5;
+}
+.markdown-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f8fafc;
+  color: #172033;
+  border-radius: 12px;
+  padding: 18px;
+  line-height: 1.7;
+  font-family: ui-monospace, monospace;
+}
+.diff {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #080d18;
+  padding: 0;
+  border-radius: 10px;
+}
+.diff span {
+  display: block;
+  padding: 2px 10px;
+}
+.diff .added {
+  background: #123c2c;
+  color: #b9f8d2;
+}
+.diff .removed {
+  background: #4b1e2b;
+  color: #ffd0d9;
+}
+.diff .unchanged {
+  color: #aebbd3;
+}
+.error {
+  color: #ff9b9b;
+}

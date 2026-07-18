@@ -4,7 +4,7 @@ export const pageInputSchema = z.object({
   title: z.string().trim().min(1).max(500),
   url: z.string().url(),
   content: z.string().trim().min(20).max(120_000),
-  description: z.string().max(2_000).optional()
+  description: z.string().max(2_000).optional(),
 })
 
 export const knowledgeCardSchema = z.object({
@@ -16,33 +16,95 @@ export const knowledgeCardSchema = z.object({
   sourceContext: z.string().max(1_000).optional(),
   favorite: z.boolean().default(false),
   preference: z.enum(["like", "dislike"]).nullable().default(null),
-  createdAt: z.string().optional()
+  createdAt: z.string().optional(),
 })
 
-export const distillResultSchema = z.object({ cards: z.array(knowledgeCardSchema.omit({ id: true, favorite: true, preference: true, createdAt: true })).min(1).max(12) })
-export const feedbackPatchSchema = z.object({ favorite: z.boolean().optional(), preference: z.enum(["like", "dislike"]).nullable().optional() }).refine(v => v.favorite !== undefined || v.preference !== undefined, "At least one feedback field is required")
-export const settingsSchema = z.object({ autoReviewEnabled: z.boolean(), reviewIntervalMinutes: z.number().int().min(1).max(10_080) })
-export const skillInputSchema = z.object({ name: z.string().trim().min(1).max(100), content: z.string().trim().min(1).max(12_000), enabled: z.boolean().default(true) })
-export const reviewResultSchema = z.object({ skillName: z.string().trim().min(1).max(100), content: z.string().trim().min(1).max(12_000), rationale: z.string().trim().min(1).max(2_000) })
-export const domainSkillOperationSchema=z.object({
-  operation:z.enum(["create","update","unchanged"]),
-  skillId:z.string().nullish().transform(value=>value??undefined),
-  slug:z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(80),
-  name:z.string().trim().min(1).max(120),
-  summary:z.string().trim().min(1).max(500),
-  files:z.record(z.string().min(1)).nullish().transform(value=>value??undefined),
-  changeSummary:z.string().trim().min(1).max(1_000)
-}).superRefine((value,ctx)=>{if(value.operation!=="unchanged"&&!value.files?.["SKILL.md"])ctx.addIssue({code:z.ZodIssueCode.custom,message:"Changed skills require SKILL.md",path:["files"]});if(value.operation==="update"&&!value.skillId)ctx.addIssue({code:z.ZodIssueCode.custom,message:"Updates require skillId",path:["skillId"]})})
-export const domainDistillResultSchema=z.object({cards:distillResultSchema.shape.cards,skillOperations:z.array(domainSkillOperationSchema).min(1).max(8)})
+export const distillResultSchema = z.object({
+  cards: z
+    .array(
+      knowledgeCardSchema.omit({ id: true, favorite: true, preference: true, createdAt: true }),
+    )
+    .min(1)
+    .max(12),
+})
+export const feedbackPatchSchema = z
+  .object({
+    favorite: z.boolean().optional(),
+    preference: z.enum(["like", "dislike"]).nullable().optional(),
+  })
+  .refine(
+    v => v.favorite !== undefined || v.preference !== undefined,
+    "At least one feedback field is required",
+  )
+export const settingsSchema = z.object({
+  autoReviewEnabled: z.boolean(),
+  reviewIntervalMinutes: z.number().int().min(1).max(10_080),
+})
+export const skillInputSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  content: z.string().trim().min(1).max(12_000),
+  enabled: z.boolean().default(true),
+})
+export const reviewResultSchema = z.object({
+  skillName: z.string().trim().min(1).max(100),
+  content: z.string().trim().min(1).max(12_000),
+  rationale: z.string().trim().min(1).max(2_000),
+})
+export const domainSkillOperationSchema = z
+  .object({
+    operation: z.enum(["create", "update", "unchanged"]),
+    skillId: z
+      .string()
+      .nullish()
+      .transform(value => value ?? undefined),
+    slug: z
+      .string()
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+      .max(80),
+    name: z.string().trim().min(1).max(120),
+    summary: z.string().trim().min(1).max(500),
+    files: z
+      .record(z.string().min(1))
+      .nullish()
+      .transform(value => value ?? undefined),
+    changeSummary: z.string().trim().min(1).max(1_000),
+  })
+  .superRefine((value, ctx) => {
+    if (value.operation !== "unchanged" && !value.files?.["SKILL.md"])
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Changed skills require SKILL.md",
+        path: ["files"],
+      })
+    if (value.operation === "update" && !value.skillId)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Updates require skillId",
+        path: ["skillId"],
+      })
+  })
+export const domainDistillResultSchema = z.object({
+  cards: distillResultSchema.shape.cards,
+  skillOperations: z.array(domainSkillOperationSchema).min(1).max(8),
+})
 
 export type PageInput = z.infer<typeof pageInputSchema>
 export type KnowledgeCard = z.infer<typeof knowledgeCardSchema>
 export type FeedbackPatch = z.infer<typeof feedbackPatchSchema>
 export type Settings = z.infer<typeof settingsSchema>
 export type ReviewResult = z.infer<typeof reviewResultSchema>
-export type DomainDistillResult=z.infer<typeof domainDistillResultSchema>
-export type DomainSkillOperation=z.infer<typeof domainSkillOperationSchema>
+export type DomainDistillResult = z.infer<typeof domainDistillResultSchema>
+export type DomainSkillOperation = z.infer<typeof domainSkillOperationSchema>
 
 export type SkillPrompt = { name: string; content: string }
-export type DomainSkillContext={id:string;slug:string;name:string;summary:string;files:Record<string,string>}
-export type ReviewFeedback = { cardTitle: string; signal: "like" | "dislike" | "favorite" | "unfavorite" }
+export type DomainSkillContext = {
+  id: string
+  slug: string
+  name: string
+  summary: string
+  files: Record<string, string>
+}
+export type ReviewFeedback = {
+  cardTitle: string
+  signal: "like" | "dislike" | "favorite" | "unfavorite"
+}

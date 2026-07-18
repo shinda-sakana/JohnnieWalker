@@ -2,8 +2,21 @@
   "name": "@browser-distill/db",
   "version": "0.0.1",
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "test": "vitest run", "typecheck": "tsc -p tsconfig.json", "build": "tsc -p tsconfig.json" },
-  "dependencies": { "@browser-distill/shared": "workspace:*", "better-sqlite3": "^12.2.0" },
-  "devDependencies": { "@types/better-sqlite3": "^7.6.13", "typescript": "^5.8.3", "vitest": "^3.2.4" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@browser-distill/shared": "workspace:*",
+    "better-sqlite3": "^12.2.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
 }

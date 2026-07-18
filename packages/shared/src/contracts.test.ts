@@ -3,7 +3,10 @@ import { domainDistillResultSchema, knowledgeCardSchema, pageInputSchema } from 
 
 describe("shared contracts", () => {
   it("rejects a page without readable content", () => {
-    expect(pageInputSchema.safeParse({ title: "Empty", url: "https://example.com", content: "  " }).success).toBe(false)
+    expect(
+      pageInputSchema.safeParse({ title: "Empty", url: "https://example.com", content: "  " })
+        .success,
+    ).toBe(false)
   })
 
   it("accepts a structured knowledge card", () => {
@@ -12,13 +15,25 @@ describe("shared contracts", () => {
       summary: "A concise explanation.",
       keyPoints: ["First point"],
       tags: ["example"],
-      sourceContext: "Example section"
+      sourceContext: "Example section",
     })
     expect(parsed.keyPoints).toHaveLength(1)
   })
 
-  it("requires complete files for domain skill updates",()=>{
-    const result=domainDistillResultSchema.safeParse({cards:[{title:"Card",summary:"Summary",keyPoints:["Point"],tags:[]}],skillOperations:[{operation:"update",skillId:"id",slug:"topic",name:"Topic",summary:"Summary",changeSummary:"updated"}]})
+  it("requires complete files for domain skill updates", () => {
+    const result = domainDistillResultSchema.safeParse({
+      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
+      skillOperations: [
+        {
+          operation: "update",
+          skillId: "id",
+          slug: "topic",
+          name: "Topic",
+          summary: "Summary",
+          changeSummary: "updated",
+        },
+      ],
+    })
     expect(result.success).toBe(false)
   })
 })
