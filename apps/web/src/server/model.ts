@@ -3,6 +3,47 @@ import { generateText, Output } from "ai"
 import { domainDistillResultSchema, reviewResultSchema } from "@browser-distill/shared"
 import type { ModelGateway } from "./services"
 
+function normalizeSlug(value: string, index: number) {
+  const slug = value
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+  return slug || `distilled-skill-${index + 1}`
+}
+
+function normalizeDistillOutput(value: unknown) {
+  if (!value || typeof value !== "object") return value
+  const output = value as Record<string, unknown>
+  if (!Array.isArray(output.skillOperations)) return value
+  return {
+    ...output,
+    skillOperations: output.skillOperations.map((entry, index) => {
+      if (!entry || typeof entry !== "object") return entry
+      const operation = entry as Record<string, unknown>
+      const name = typeof operation.name === "string" ? operation.name.trim() : ""
+      const kind = operation.operation
+      return {
+        ...operation,
+        ...(kind === "create" && !operation.slug && name
+          ? { slug: normalizeSlug(name, index) }
+          : {}),
+        ...(!operation.changeSummary
+          ? {
+              changeSummary:
+                kind === "create"
+                  ? `Created ${name || "skill"}`
+                  : kind === "update"
+                    ? `Updated ${name || "skill"}`
+                    : "No skill changes",
+            }
+          : {}),
+      }
+    }),
+  }
+}
+
 export function createDeepSeekModel(apiKey = process.env.DEEPSEEK_API_KEY) {
   if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured")
   const provider = createOpenAI({
@@ -42,7 +83,7 @@ export function createDeepSeekGateway(apiKey = process.env.DEEPSEEK_API_KEY): Mo
       requireKey()
       return generateJson(
         `${prompt}\n\nReturn only JSON with this exact shape: {"cards":[{"title":"...","summary":"...","keyPoints":["..."],"tags":["..."],"sourceContext":"..."}],"skillOperations":[{"operation":"create|update|unchanged","skillId":"required for update","slug":"required for create; optional for update/unchanged","name":"required for create; optional for update","summary":"required for create; optional for update","files":{"SKILL.md":"# Markdown","references/topic.md":"# Detail"},"changeSummary":"..."}]}. Cards may be an empty array when the trusted user requirement only calls for creating or updating Skills. For unchanged, omit files, name, summary, and slug. For create/update, include the complete desired file set and keep detailed knowledge in references loaded from SKILL.md with distill:ref fences. Updates may omit slug, name, and summary to retain the existing metadata.`,
-        value => domainDistillResultSchema.parse(value),
+        value => domainDistillResultSchema.parse(normalizeDistillOutput(value)),
       )
     },
     async review(prompt) {

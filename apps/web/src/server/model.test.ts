@@ -85,4 +85,34 @@ describe("DeepSeek model gateway", () => {
     await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toEqual(output)
     expect(generateText).toHaveBeenCalledTimes(1)
   })
+
+  it("repairs omitted generated metadata before validating a skill-only response", async () => {
+    generateText.mockResolvedValue({
+      output: {
+        cards: [],
+        skillOperations: [
+          {
+            operation: "create",
+            name: "Nutrition Guide",
+            summary: "Practical nutrition knowledge",
+            files: { "SKILL.md": "# Nutrition Guide\n" },
+          },
+          {
+            operation: "update",
+            skillId: "existing-skill-id",
+            files: { "SKILL.md": "# Updated\n" },
+          },
+        ],
+      },
+    })
+
+    await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toMatchObject({
+      cards: [],
+      skillOperations: [
+        { slug: "nutrition-guide", changeSummary: "Created Nutrition Guide" },
+        { changeSummary: "Updated skill" },
+      ],
+    })
+    expect(generateText).toHaveBeenCalledTimes(1)
+  })
 })
