@@ -20,10 +20,12 @@
 ### Task 1: Structured Agent Message Persistence
 
 **Files:**
+
 - Modify: `packages/db/src/index.ts`
 - Modify: `packages/db/src/repository.test.ts`
 
 **Interfaces:**
+
 - Produces: `AgentMessage`, `addDocumentAgentMessage(sessionId, message)`, and `listDocumentAgentMessages(sessionId)`.
 
 - [ ] Write DB tests asserting ordered structured messages, tool correlation fields, and 256 KiB truncation metadata.
@@ -34,12 +36,14 @@
 ### Task 2: AI SDK Step Normalization and Session Capture
 
 **Files:**
+
 - Modify: `apps/web/src/server/document-agent.ts`
 - Modify: `apps/web/src/server/document-agent.test.ts`
 - Modify: `apps/web/src/server/document-sessions.ts`
 - Modify: `apps/web/src/server/document-sessions.test.ts`
 
 **Interfaces:**
+
 - Consumes: `addDocumentAgentMessage` from Task 1.
 - Produces: `DocumentAgentMessage`, `normalizeAgentStep(step)`, and `runDocumentAgent(..., { onMessage })`.
 
@@ -54,12 +58,14 @@
 ### Task 3: Enriched Session APIs
 
 **Files:**
+
 - Modify: `packages/db/src/index.ts`
 - Modify: `apps/web/src/app/api/distill-sessions/route.ts`
 - Modify: `apps/web/src/app/api/distill-sessions/[id]/route.ts`
 - Modify: `apps/web/src/server/document-sessions.test.ts`
 
 **Interfaces:**
+
 - Produces: session summaries with snapshot `{ title, url, domain }`, and detail `{ session, snapshot, messages, events, finalContext, result }`.
 
 - [ ] Add failing tests for snapshot metadata, status/domain filters and enriched detail shape.
@@ -69,6 +75,7 @@
 ### Task 4: Timeline View Model and Admin UI
 
 **Files:**
+
 - Create: `apps/web/src/app/read-sessions/timeline.ts`
 - Create: `apps/web/src/app/read-sessions/timeline.test.ts`
 - Modify: `apps/web/src/app/read-sessions/page.tsx`
@@ -77,6 +84,7 @@
 - Modify: `apps/web/src/app/layout.tsx`
 
 **Interfaces:**
+
 - Consumes: enriched detail API from Task 3.
 - Produces: `buildTimeline(messages, events)` with historical fallback and filterable visual entries.
 
@@ -89,6 +97,7 @@
 ### Task 5: Documentation and Full Verification
 
 **Files:**
+
 - Modify: `README.md`
 
 - [ ] Document session history, privacy boundary, filters, timeline and rerun behavior.
