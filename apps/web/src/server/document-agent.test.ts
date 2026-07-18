@@ -1,8 +1,56 @@
 import { describe, expect, it } from "vitest"
 import { buildSnapshot, classifyPage } from "@browser-distill/document-reader"
-import { runDocumentAgent } from "./document-agent"
+import { normalizeAgentStep, runDocumentAgent } from "./document-agent"
 
 describe("document explorer agent", () => {
+  it("normalizes public model text, tool calls, and tool results without provider metadata", () => {
+    expect(
+      normalizeAgentStep({
+        stepNumber: 2,
+        text: "I will inspect the article.",
+        finishReason: "tool-calls",
+        usage: { inputTokens: 120, outputTokens: 30, totalTokens: 150 },
+        toolCalls: [{ toolCallId: "call-1", toolName: "read_content", input: { nodeId: "n1" } }],
+        toolResults: [
+          {
+            toolCallId: "call-1",
+            toolName: "read_content",
+            input: { nodeId: "n1" },
+            output: { content: "Evidence" },
+            providerMetadata: { secret: "excluded" },
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        stepIndex: 2,
+        role: "assistant",
+        kind: "model-text",
+        content: {
+          text: "I will inspect the article.",
+          finishReason: "tool-calls",
+          usage: { inputTokens: 120, outputTokens: 30, totalTokens: 150 },
+        },
+      },
+      {
+        stepIndex: 2,
+        role: "assistant",
+        kind: "tool-call",
+        content: { input: { nodeId: "n1" } },
+        toolName: "read_content",
+        toolCallId: "call-1",
+      },
+      {
+        stepIndex: 2,
+        role: "tool",
+        kind: "tool-result",
+        content: { input: { nodeId: "n1" }, output: { content: "Evidence" } },
+        toolName: "read_content",
+        toolCallId: "call-1",
+      },
+    ])
+  })
+
   it("separates outline inspection, content reading, and final evidence selection", async () => {
     const snapshot = buildSnapshot({
       title: "Article",

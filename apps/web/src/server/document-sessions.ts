@@ -6,7 +6,11 @@ import {
   type DistillationContext,
   type SnapshotTree,
 } from "@browser-distill/document-reader"
-import { runDocumentAgent, type DocumentAgentEvent } from "./document-agent"
+import {
+  runDocumentAgent,
+  type DocumentAgentEvent,
+  type DocumentAgentMessage,
+} from "./document-agent"
 
 type DistillResult = { cards: unknown[]; domain: string; domainSkillChanges: unknown[] }
 
@@ -15,7 +19,11 @@ export function createDocumentSessionService(
   dependencies: {
     explore?: (
       snapshot: SnapshotTree,
-      options: { cursorSecret: string; onEvent?: (event: DocumentAgentEvent) => void },
+      options: {
+        cursorSecret: string
+        onEvent?: (event: DocumentAgentEvent) => void
+        onMessage?: (message: DocumentAgentMessage) => void
+      },
     ) => Promise<DistillationContext>
     distill: (page: {
       title: string
@@ -34,6 +42,13 @@ export function createDocumentSessionService(
     process.env.DOCUMENT_CURSOR_SECRET ??
     "browser-distill-local-cursors"
   const pending = new Set<Promise<void>>()
+  const persistMessage = (sessionId: string, message: DocumentAgentMessage) => {
+    try {
+      db.addDocumentAgentMessage(sessionId, message)
+    } catch (error) {
+      console.error("Failed to persist document Agent message", error)
+    }
+  }
 
   const run = async (sessionId: string) => {
     try {
@@ -60,6 +75,7 @@ export function createDocumentSessionService(
             characters: current.characters + event.characters,
           })
         },
+        onMessage: message => persistMessage(sessionId, message),
       })
       db.updateDocumentReadSession(sessionId, {
         status: "distilling",
@@ -83,12 +99,25 @@ export function createDocumentSessionService(
         phase: "Completed",
         result,
       })
+      persistMessage(sessionId, {
+        stepIndex: Number.MAX_SAFE_INTEGER,
+        role: "assistant",
+        kind: "completion",
+        content: { finalContext: context, result },
+      })
     } catch (error) {
       const current = db.getDocumentReadSession(sessionId)
+      const message = error instanceof Error ? error.message : "Unknown document session error"
+      persistMessage(sessionId, {
+        stepIndex: Number.MAX_SAFE_INTEGER,
+        role: "assistant",
+        kind: "error",
+        content: { message },
+      })
       db.updateDocumentReadSession(sessionId, {
         status: "failed",
         phase: current?.status === "distilling" ? "Distillation failed" : "Reading failed",
-        error: error instanceof Error ? error.message : "Unknown document session error",
+        error: message,
       })
     }
   }

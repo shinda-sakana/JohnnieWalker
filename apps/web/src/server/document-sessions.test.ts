@@ -21,6 +21,20 @@ describe("document session orchestration", () => {
     }
     const bytes = Buffer.from(JSON.stringify(capture))
     const explore = vi.fn(async (snapshot, options) => {
+      options.onMessage?.({
+        stepIndex: -1,
+        role: "user",
+        kind: "prompt",
+        content: { text: "Explore the snapshot" },
+      })
+      options.onMessage?.({
+        stepIndex: 0,
+        role: "assistant",
+        kind: "tool-call",
+        content: { input: { nodeId: snapshot.root.children[0].id } },
+        toolName: "read_content",
+        toolCallId: "call-1",
+      })
       options.onEvent?.({
         type: "read_content",
         input: { nodeId: snapshot.root.children[0].id },
@@ -75,6 +89,11 @@ describe("document session orchestration", () => {
     const completed = sessions.getSession(started.sessionId)
     expect(completed).toMatchObject({ status: "succeeded", phase: "Completed", toolCalls: 1 })
     expect(completed?.result).toMatchObject({ domain: "example.com" })
+    expect(db.listDocumentAgentMessages(started.sessionId).map(message => message.kind)).toEqual([
+      "prompt",
+      "tool-call",
+      "completion",
+    ])
     expect(explore).toHaveBeenCalledOnce()
     expect(distill).toHaveBeenCalledWith(
       expect.objectContaining({ content: expect.stringContaining("Enough source evidence") }),
@@ -114,5 +133,8 @@ describe("document session orchestration", () => {
       error: "model unavailable",
     })
     expect(db.getDocumentSnapshot(upload.snapshotId)?.document).toEqual(capture)
+    expect(db.listDocumentAgentMessages(started.sessionId)).toEqual([
+      expect.objectContaining({ kind: "error", content: { message: "model unavailable" } }),
+    ])
   })
 })
