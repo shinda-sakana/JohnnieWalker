@@ -1,6 +1,12 @@
 import Database from "better-sqlite3"
 import { afterEach, describe, expect, it } from "vitest"
-import { KnowledgeRetriever, chunkKnowledgeSkill, cosineDistanceLimit } from "./knowledge-retrieval"
+import * as sqliteVec from "sqlite-vec"
+import {
+  MAX_EMBEDDING_DIMENSIONS,
+  KnowledgeRetriever,
+  chunkKnowledgeSkill,
+  cosineDistanceLimit,
+} from "./knowledge-retrieval"
 
 describe("local knowledge retrieval", () => {
   const databases: Database.Database[] = []
@@ -81,12 +87,12 @@ describe("local knowledge retrieval", () => {
 
     const wrongModel = retriever.findSimilarCards([1, 0], {
       model: "embedding-b",
-      threshold: 0,
+      threshold: 0.01,
       topK: 5,
     })
     const wrongDimension = retriever.findSimilarCards([1, 0, 0], {
       model: "embedding-a",
-      threshold: 0,
+      threshold: 0.01,
       topK: 5,
     })
 
@@ -95,12 +101,135 @@ describe("local knowledge retrieval", () => {
     expect(wrongDimension.status).toBe("stale")
     expect(wrongDimension).toHaveLength(0)
     expect(
+      database.prepare("SELECT count(*) count FROM knowledge_card_embedding_items").get(),
+    ).toEqual({ count: 0 })
+    expect(
       database
         .prepare(
           "SELECT embedding_model model,dimensions,stale FROM knowledge_embedding_metadata WHERE source_type='card' AND source_id='card'",
         )
         .get(),
     ).toEqual({ model: "embedding-a", dimensions: 2, stale: 1 })
+
+    expect(
+      retriever.findSimilarCards([1, 0], {
+        model: "embedding-a",
+        threshold: 0.5,
+        topK: 5,
+      }),
+    ).toHaveLength(0)
+
+    retriever.indexCard(
+      { id: "card", versionId: "card-v2", domain: "example.com", text: "Rebuilt" },
+      { model: "embedding-b", vector: [1, 0] },
+    )
+    const rebuilt = retriever.findSimilarCards([1, 0], { model: "embedding-b" })
+    expect(rebuilt.status).toBe("ready")
+    expect(rebuilt.map(candidate => candidate.versionId)).toEqual(["card-v2"])
+  })
+
+  it("starts a new physical generation when dimensions change", () => {
+    const retriever = createRetriever()
+    retriever.indexCard(
+      { id: "old", versionId: "old-v1", domain: "old.example", text: "Old" },
+      { model: "embedding", vector: [1, 0] },
+    )
+
+    expect(
+      retriever.indexCard(
+        { id: "fresh", versionId: "fresh-v1", domain: "new.example", text: "Fresh" },
+        { model: "embedding", vector: [1, 0, 0] },
+      ),
+    ).toEqual({ status: "ready" })
+    expect(retriever.findSimilarCards([1, 0, 0]).map(candidate => candidate.cardId)).toEqual([
+      "fresh",
+    ])
+  })
+
+  it("defaults retrieval to similarity 0.82 and Top-K 5", () => {
+    const retriever = createRetriever()
+    const fixtures: Array<[string, number[]]> = [
+      ["one", [1, 0]],
+      ["two", [0.99, 0.1]],
+      ["three", [0.98, 0.2]],
+      ["four", [0.97, 0.24]],
+      ["five", [0.96, 0.28]],
+      ["six", [0.95, 0.31]],
+      ["below", [0, 1]],
+    ]
+    fixtures.forEach(([id, vector]) =>
+      retriever.indexCard(
+        { id, versionId: `${id}-v1`, domain: "example.com", text: id },
+        { model: "embedding", vector },
+      ),
+    )
+
+    expect(retriever.findSimilarCards([1, 0]).map(candidate => candidate.cardId)).toEqual([
+      "one",
+      "two",
+      "three",
+      "four",
+      "five",
+    ])
+  })
+
+  it("validates vector and query bounds before changing index state", () => {
+    const database = new Database(":memory:")
+    databases.push(database)
+    const retriever = new KnowledgeRetriever(database)
+    const card = { id: "card", versionId: "v1", domain: "example.com", text: "Card" }
+
+    expect(() => retriever.indexCard(card, { model: "embedding", vector: [] })).toThrow()
+    expect(() =>
+      retriever.indexCard(card, {
+        model: "embedding",
+        vector: Array(MAX_EMBEDDING_DIMENSIONS + 1).fill(0),
+      }),
+    ).toThrow()
+    expect(() => retriever.indexCard(card, { model: "embedding", vector: [Number.NaN] })).toThrow()
+    expect(
+      database.prepare("SELECT 1 FROM knowledge_vector_config WHERE id=1").get(),
+    ).toBeUndefined()
+    expect(
+      database
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='knowledge_card_vectors'",
+        )
+        .get(),
+    ).toBeUndefined()
+
+    retriever.indexCard(card, { model: "embedding", vector: [1, 0] })
+    for (const options of [
+      { threshold: 0 },
+      { threshold: 1.01 },
+      { topK: 0 },
+      { topK: 51 },
+      { topK: 1.5 },
+    ])
+      expect(() => retriever.findSimilarCards([1, 0], options)).toThrow()
+    expect(() => retriever.findSimilarCards([], { model: "other" })).toThrow()
+    expect(
+      database
+        .prepare(
+          "SELECT stale FROM knowledge_embedding_metadata WHERE source_type='card' AND source_id='card'",
+        )
+        .get(),
+    ).toEqual({ stale: 0 })
+  })
+
+  it("loads sqlite-vec only once for the same SQLite connection", () => {
+    const database = new Database(":memory:")
+    databases.push(database)
+    let loads = 0
+    const loader = (connection: Database.Database) => {
+      loads++
+      sqliteVec.load(connection)
+    }
+
+    new KnowledgeRetriever(database, loader)
+    new KnowledgeRetriever(database, loader)
+
+    expect(loads).toBe(1)
   })
 
   it("indexes deterministic skill chunks and removes every version for a skill", () => {
