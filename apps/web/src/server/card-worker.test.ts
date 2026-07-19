@@ -238,6 +238,129 @@ describe("card worker", () => {
     })
   })
 
+  it.each(["missing", "extra"])("retries create with %s trigger provenance", async kind => {
+    const { db, skill, version } = setup()
+    const other = db.applyDomainSkillVersion({
+      domain: skill.domain,
+      slug: `create-${kind}`,
+      name: "Other",
+      summary: "Other",
+      files: { "SKILL.md": "# Other" },
+      sourceUrl: "https://example.com/other",
+      changeSummary: "other",
+    })
+    const worker = createCardWorker({
+      db,
+      model: {
+        reconcile: vi.fn(async prompt => {
+          const triggerIsSkill = prompt.includes(`Skill ID: ${skill.id}`)
+          const trigger = triggerIsSkill
+            ? { skillId: skill.id, skillVersionId: version.id }
+            : { skillId: other.skill.id, skillVersionId: other.version!.id }
+          const nonTrigger = triggerIsSkill
+            ? { skillId: other.skill.id, skillVersionId: other.version!.id }
+            : { skillId: skill.id, skillVersionId: version.id }
+          return {
+            decisions: [
+              {
+                operation: "create" as const,
+                card: { title: "Invalid", summary: "Invalid", keyPoints: ["Fact"], tags: [] },
+                changeReason: "invalid",
+                supportingSkills: kind === "missing" ? [nonTrigger] : [trigger, nonTrigger],
+              },
+            ],
+          }
+        }),
+        embedMany: vi.fn(async (values: string[]) => values.map(() => [1, 0])),
+      },
+      embeddingModel: "test",
+    })
+    await worker.runOne()
+    expect(db.listKnowledgeSkillQueue().find(task => task.status === "retry_wait")).toMatchObject({
+      status: "retry_wait",
+      lastError: "Create supportingSkills must equal the triggering Skill version",
+    })
+    expect(db.listCards()).toEqual([])
+  })
+
+  it("retries revise with an extra persisted source", async () => {
+    const { db, skill, version } = setup()
+    let other: ReturnType<typeof db.applyDomainSkillVersion>
+    let phase = "create"
+    const worker = createCardWorker({
+      db,
+      model: {
+        reconcile: vi.fn(async () =>
+          phase === "create"
+            ? {
+                decisions: [
+                  {
+                    operation: "create" as const,
+                    card: { title: "Single", summary: "Single", keyPoints: ["Fact"], tags: [] },
+                    changeReason: "create",
+                    supportingSkills: [{ skillId: skill.id, skillVersionId: version.id }],
+                  },
+                ],
+              }
+            : phase === "other"
+              ? { decisions: [{ operation: "unchanged" as const, reason: "do not add source" }] }
+              : {
+                  decisions: [
+                    {
+                      operation: "revise" as const,
+                      cardId: db.listCards()[0].id,
+                      card: {
+                        title: "Invalid revise",
+                        summary: "Single",
+                        keyPoints: ["Fact"],
+                        tags: [],
+                      },
+                      changeReason: "invalid",
+                      supportingSkills: [
+                        {
+                          skillId: skill.id,
+                          skillVersionId: db.getDomainSkillById(skill.id)!.currentVersionId,
+                        },
+                        { skillId: other.skill.id, skillVersionId: other.version!.id },
+                      ],
+                    },
+                  ],
+                },
+        ),
+        embedMany: vi.fn(async (values: string[]) => values.map(() => [1, 0])),
+      },
+      embeddingModel: "test",
+    })
+    await worker.runOne()
+    other = db.applyDomainSkillVersion({
+      domain: skill.domain,
+      slug: "revise-extra",
+      name: "Extra",
+      summary: "Extra",
+      files: { "SKILL.md": "# Extra" },
+      sourceUrl: "https://example.com/extra",
+      changeSummary: "extra",
+    })
+    phase = "other"
+    await worker.runOne()
+    phase = "revise"
+    db.applyDomainSkillVersion({
+      domain: skill.domain,
+      slug: skill.slug,
+      name: skill.name,
+      summary: skill.summary,
+      files: { "SKILL.md": "# Updated" },
+      sourceUrl: "https://example.com/u",
+      changeSummary: "u",
+    })
+    await worker.runOne()
+    expect(db.listKnowledgeSkillQueue().find(task => task.skillId === skill.id)).toMatchObject({
+      status: "retry_wait",
+      lastError:
+        "Revision supportingSkills must exactly equal existing non-trigger support plus the triggering Skill version",
+    })
+  })
+
   it("merges candidates across every Skill chunk embedding", async () => {
     const { db, skill } = setup()
     const seedJob = db.createJob({
@@ -291,16 +414,14 @@ describe("card worker", () => {
       sourceUrl: "https://example.com/other",
       changeSummary: "create",
     })
-    let phase = "create",
-      created = false,
+    let phase = "seed",
       prompt = ""
     const worker = createCardWorker({
       db,
       model: {
         reconcile: vi.fn(async value => {
           prompt = value
-          if (phase === "create" && !created) {
-            created = true
+          if (phase === "seed" && value.includes(`Skill ID: ${other.skill.id}`)) {
             return {
               decisions: [
                 {
@@ -313,15 +434,24 @@ describe("card worker", () => {
                   },
                   changeReason: "create",
                   supportingSkills: [
-                    { skillId: skill.id, skillVersionId: version.id },
                     { skillId: other.skill.id, skillVersionId: other.version!.id },
                   ],
                 },
               ],
             }
           }
-          if (phase === "create")
+          if (phase === "seed")
             return { decisions: [{ operation: "unchanged" as const, reason: "other queue" }] }
+          if (phase === "archive")
+            return {
+              decisions: [
+                {
+                  operation: "archive" as const,
+                  cardId: db.listCards()[0].id,
+                  reason: "invalid multi-source archive",
+                },
+              ],
+            }
           return {
             decisions: [
               {
@@ -347,7 +477,7 @@ describe("card worker", () => {
     await worker.runOne()
     await worker.runOne()
     phase = "revise"
-    const updated = db.applyDomainSkillVersion({
+    const firstUpdate = db.applyDomainSkillVersion({
       domain: skill.domain,
       slug: skill.slug,
       name: skill.name,
@@ -357,7 +487,17 @@ describe("card worker", () => {
       changeSummary: "update",
     })
     await worker.runOne()
-    expect(prompt).toContain(`${skill.id} / ${version.id}`)
+    const updated = db.applyDomainSkillVersion({
+      domain: skill.domain,
+      slug: skill.slug,
+      name: skill.name,
+      summary: skill.summary,
+      files: { "SKILL.md": "# Persisted fact updated again" },
+      sourceUrl: "https://example.com/update-2",
+      changeSummary: "update again",
+    })
+    await worker.runOne()
+    expect(prompt).toContain(`${skill.id} / ${firstUpdate.version!.id}`)
     expect(prompt).toContain(`${other.skill.id} / ${other.version!.id}`)
     expect(prompt).toContain("Other Provenance")
     expect(db.listCardSources(db.listCards()[0].id)).toEqual(
@@ -366,6 +506,22 @@ describe("card worker", () => {
         expect.objectContaining({ skillId: other.skill.id, skillVersionId: other.version!.id }),
       ]),
     )
+    phase = "archive"
+    db.applyDomainSkillVersion({
+      domain: skill.domain,
+      slug: skill.slug,
+      name: skill.name,
+      summary: skill.summary,
+      files: { "SKILL.md": "# Archive attempt" },
+      sourceUrl: "https://example.com/archive-attempt",
+      changeSummary: "archive attempt",
+    })
+    await worker.runOne()
+    expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({
+      status: "retry_wait",
+      lastError: "Archive is invalid while non-trigger Skill support remains",
+    })
+    expect(db.listCards()).toHaveLength(1)
   })
 
   it("maps non-default similarity settings to retriever option names", async () => {
@@ -481,23 +637,38 @@ describe("card worker", () => {
       sourceUrl: "https://example.com/o",
       changeSummary: "create",
     })
-    let first = true
+    let phase = "seed"
     const worker = createCardWorker({
       db,
       model: {
-        reconcile: vi.fn(async () => {
-          if (!first) return { decisions: [{ operation: "unchanged" as const, reason: "none" }] }
-          first = false
+        reconcile: vi.fn(async prompt => {
+          if (phase === "seed" && !prompt.includes(`Skill ID: ${other.skill.id}`))
+            return { decisions: [{ operation: "unchanged" as const, reason: "seed trigger" }] }
+          if (phase === "revise")
+            return {
+              decisions: [
+                {
+                  operation: "revise" as const,
+                  cardId: db.listCards()[0].id,
+                  card: { title: "Shared", summary: "Shared", keyPoints: ["Fact"], tags: [] },
+                  changeReason: "shared",
+                  supportingSkills: [
+                    { skillId: other.skill.id, skillVersionId: other.version!.id },
+                    {
+                      skillId: skill.id,
+                      skillVersionId: db.getDomainSkillById(skill.id)!.currentVersionId,
+                    },
+                  ],
+                },
+              ],
+            }
           return {
             decisions: [
               {
                 operation: "create" as const,
                 card: { title: "Shared", summary: "Shared", keyPoints: ["Fact"], tags: [] },
                 changeReason: "shared",
-                supportingSkills: [
-                  { skillId: skill.id, skillVersionId: version.id },
-                  { skillId: other.skill.id, skillVersionId: other.version!.id },
-                ],
+                supportingSkills: [{ skillId: other.skill.id, skillVersionId: other.version!.id }],
               },
             ],
           }
@@ -507,6 +678,17 @@ describe("card worker", () => {
       embeddingModel: "test",
     })
     await worker.runOne()
+    await worker.runOne()
+    phase = "revise"
+    db.applyDomainSkillVersion({
+      domain: skill.domain,
+      slug: skill.slug,
+      name: skill.name,
+      summary: skill.summary,
+      files: { "SKILL.md": "# Support shared" },
+      sourceUrl: "https://example.com/shared",
+      changeSummary: "support shared",
+    })
     await worker.runOne()
     db.applyDomainSkillOperations(
       [{ operation: "delete", skillId: skill.id, changeSummary: "delete" }],

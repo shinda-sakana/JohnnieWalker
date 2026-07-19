@@ -63,3 +63,11 @@ Follow-up RED evidence included the idle/finally wake race leaving a pending row
 - Card settings are explicitly translated to retriever `{ threshold: similarityThreshold, topK }` options.
 
 RED evidence: prompt tests initially lacked both existing source IDs and the authority contract; the real worker gateway prompt lacked both persisted sources; the retriever spy received `similarityThreshold` instead of `threshold`. Focused GREEN: shared prompt 7/7 and worker 13/13.
+
+## Strict per-iteration provenance follow-up
+
+- Create decisions now require a duplicate-free exact singleton source set equal to the queued trigger Skill/version. Missing and extra sources enter ownership-safe retry.
+- Revise decisions require strict set equality with current non-trigger provenance plus the queued trigger target version; arbitrary extra persisted sources are rejected.
+- Archive is rejected while any current non-trigger source remains. The DB transaction independently checks expected card version and absence of non-trigger support before changing state/removing vectors, protecting the model-validation-to-commit race.
+
+Tests were updated to build multi-source provenance through sequential single-Skill revisions rather than illegal multi-source creates. New focused cases cover create missing/extra, revise extra, multi-source archive retry, and the existing single-source archive success regression. Focused GREEN: worker 16/16.

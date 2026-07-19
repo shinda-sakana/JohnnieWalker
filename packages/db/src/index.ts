@@ -55,7 +55,12 @@ export type CardWorkerMutation =
       sources: Array<{ skillId: string; skillVersionId: string }>
       embedding: { model: string; vector: number[] }
     }
-  | { operation: "archive"; cardId: string; expectedVersionId: string }
+  | {
+      operation: "archive"
+      cardId: string
+      expectedVersionId: string
+      triggerSkillId: string
+    }
 type FeedbackEvent = {
   id: number
   cardTitle: string
@@ -620,6 +625,14 @@ export class DistillDatabase {
       }
       for (const mutation of mutations) {
         if (mutation.operation === "archive") {
+          const unsupported = this.sqlite
+            .prepare(
+              `SELECT 1 FROM knowledge_card_skill_sources
+               WHERE card_version_id=? AND skill_id<>? LIMIT 1`,
+            )
+            .get(mutation.expectedVersionId, mutation.triggerSkillId)
+          if (unsupported)
+            throw new Error("Card worker archive target still has non-trigger support")
           const result = this.sqlite
             .prepare(
               "UPDATE cards SET archived_at=? WHERE id=? AND current_version_id=? AND archived_at IS NULL",

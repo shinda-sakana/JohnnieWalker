@@ -120,6 +120,20 @@ export function createCardWorker(deps: {
       const candidateIds = new Set(similarCards.map(card => card.cardId))
       const candidateVersions = new Map(similarCards.map(card => [card.cardId, card.versionId]))
       let vectorIndex = 0
+      const sourceKey = (source: { skillId: string; skillVersionId: string }) =>
+        `${source.skillId}\0${source.skillVersionId}`
+      const exactSources = (
+        actual: Array<{ skillId: string; skillVersionId: string }>,
+        expected: Array<{ skillId: string; skillVersionId: string }>,
+      ) => {
+        const actualSet = new Set(actual.map(sourceKey)),
+          expectedSet = new Set(expected.map(sourceKey))
+        return (
+          actualSet.size === actual.length &&
+          actualSet.size === expectedSet.size &&
+          [...actualSet].every(value => expectedSet.has(value))
+        )
+      }
       for (const decision of result.decisions) {
         if (decision.operation === "unchanged") continue
         if (
@@ -127,32 +141,36 @@ export function createCardWorker(deps: {
           !candidateIds.has(decision.cardId)
         )
           throw new Error("Card decision target was not supplied as a candidate")
+        const candidate =
+          decision.operation === "revise" || decision.operation === "archive"
+            ? similarCards.find(card => card.cardId === decision.cardId)!
+            : undefined
+        if (
+          decision.operation === "archive" &&
+          candidate!.existingSources.some(source => source.skillId !== skill.id)
+        )
+          throw new Error("Archive is invalid while non-trigger Skill support remains")
         if (decision.operation === "archive")
           mutations.push({
             operation: "archive",
             cardId: decision.cardId,
             expectedVersionId: candidateVersions.get(decision.cardId)!,
+            triggerSkillId: skill.id,
           })
         else {
-          if (decision.operation === "revise") {
-            const existing = similarCards.find(
-              card => card.cardId === decision.cardId,
-            )!.existingSources
-            const returned = new Set(
-              decision.supportingSkills.map(
-                source => `${source.skillId}\0${source.skillVersionId}`,
-              ),
+          const expectedSources =
+            decision.operation === "create"
+              ? [{ skillId: skill.id, skillVersionId: version.id }]
+              : [
+                  ...candidate!.existingSources.filter(source => source.skillId !== skill.id),
+                  { skillId: skill.id, skillVersionId: version.id },
+                ]
+          if (!exactSources(decision.supportingSkills, expectedSources))
+            throw new Error(
+              decision.operation === "create"
+                ? "Create supportingSkills must equal the triggering Skill version"
+                : "Revision supportingSkills must exactly equal existing non-trigger support plus the triggering Skill version",
             )
-            const preserved = existing.every(source =>
-              source.skillId === skill.id
-                ? returned.has(`${skill.id}\0${version.id}`)
-                : returned.has(`${source.skillId}\0${source.skillVersionId}`),
-            )
-            if (!preserved || !returned.has(`${skill.id}\0${version.id}`))
-              throw new Error(
-                "Revision supportingSkills must preserve complete provenance and include the triggering Skill",
-              )
-          }
           const vector = cardVectors[vectorIndex++]
           if (!vector) throw new Error("Card embedding result count mismatch")
           mutations.push({
