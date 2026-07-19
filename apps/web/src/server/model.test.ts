@@ -61,11 +61,12 @@ describe("DeepSeek model gateway", () => {
     generateText
       .mockResolvedValueOnce({ output: { cards: validOutput.cards, skillOperations: [] } })
       .mockResolvedValueOnce({ output: validOutput })
+      .mockResolvedValueOnce({ output: validOutput })
 
     await expect(createDeepSeekGateway("test-key").distill("Distill this page")).resolves.toEqual(
       validOutput,
     )
-    expect(generateText).toHaveBeenCalledTimes(2)
+    expect(generateText).toHaveBeenCalledTimes(3)
     expect(generateText.mock.calls[1][0].prompt).toMatch(/previous response was invalid/i)
   })
 
@@ -83,7 +84,7 @@ describe("DeepSeek model gateway", () => {
     }
     generateText.mockResolvedValue({ output })
     await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toEqual(output)
-    expect(generateText).toHaveBeenCalledTimes(1)
+    expect(generateText).toHaveBeenCalledTimes(2)
   })
 
   it("repairs omitted generated metadata before validating a skill-only response", async () => {
@@ -113,6 +114,76 @@ describe("DeepSeek model gateway", () => {
         { changeSummary: "Updated skill" },
       ],
     })
-    expect(generateText).toHaveBeenCalledTimes(1)
+    expect(generateText).toHaveBeenCalledTimes(2)
+  })
+
+  it("uses the editorial review result as the final create or update result", async () => {
+    const candidate = {
+      cards: [],
+      skillOperations: [
+        {
+          operation: "create" as const,
+          slug: "candidate",
+          name: "Candidate",
+          summary: "Candidate summary",
+          files: { "SKILL.md": "# Candidate\n" },
+          changeSummary: "Added initial topic",
+        },
+      ],
+    }
+    const reviewed = {
+      ...candidate,
+      skillOperations: [
+        {
+          ...candidate.skillOperations[0],
+          files: {
+            "SKILL.md": "# Candidate\n\n```distill:ref\nreferences/details.md\n```\n",
+            "references/details.md": "# Details\n\nDense evidence.",
+          },
+          changeSummary: "Added topic details and separated supporting evidence",
+        },
+      ],
+    }
+    generateText
+      .mockResolvedValueOnce({ output: candidate })
+      .mockResolvedValueOnce({ output: reviewed })
+    await expect(createDeepSeekGateway("test-key").distill("ORIGINAL INPUT")).resolves.toEqual(
+      reviewed,
+    )
+    expect(generateText.mock.calls[1][0].prompt).toContain("ORIGINAL INPUT")
+    expect(generateText.mock.calls[1][0].prompt).toContain("Editorial checklist")
+  })
+
+  it("skips editorial review when every skill operation is unchanged", async () => {
+    const output = {
+      cards: [],
+      skillOperations: [{ operation: "unchanged" as const, changeSummary: "No new knowledge" }],
+    }
+    generateText.mockResolvedValueOnce({ output })
+    await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toEqual(output)
+    expect(generateText).toHaveBeenCalledOnce()
+  })
+
+  it("falls back to a valid candidate when editorial review remains invalid", async () => {
+    const report = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const candidate = {
+      cards: [],
+      skillOperations: [
+        {
+          operation: "update" as const,
+          skillId: "existing",
+          files: { "SKILL.md": "# Valid candidate\n" },
+          changeSummary: "Integrated source limits",
+        },
+      ],
+    }
+    generateText
+      .mockResolvedValueOnce({ output: candidate })
+      .mockResolvedValueOnce({ output: { cards: [], skillOperations: [] } })
+      .mockResolvedValueOnce({ output: { cards: [], skillOperations: [] } })
+    await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toEqual(candidate)
+    expect(generateText).toHaveBeenCalledTimes(3)
+    expect(report).toHaveBeenCalledOnce()
+    report.mockRestore()
   })
 })

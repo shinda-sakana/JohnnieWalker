@@ -21,10 +21,12 @@
 ### Task 1: Quality prompt contracts
 
 **Files:**
+
 - Modify: `packages/shared/src/prompt.ts`
 - Modify: `packages/shared/src/prompt.test.ts`
 
 **Interfaces:**
+
 - Produces: enhanced `buildDistillPrompt(...)` and new `buildSkillQualityReviewPrompt(sourcePrompt, candidate)`.
 
 - [ ] Add failing tests asserting explicit user-requirement coverage, preserve/merge workflow, evidence-only facts, progressive disclosure, complete file sets, and the review checklist.
@@ -35,10 +37,12 @@
 ### Task 2: Conditional two-stage model gateway
 
 **Files:**
+
 - Modify: `apps/web/src/server/model.ts`
 - Modify: `apps/web/src/server/model.test.ts`
 
 **Interfaces:**
+
 - Consumes: `buildSkillQualityReviewPrompt` and `domainDistillResultSchema`.
 - Produces: reviewed final result for create/update, candidate result for unchanged or review failure.
 
@@ -50,6 +54,7 @@
 ### Task 3: Verification and handoff
 
 **Files:**
+
 - Modify only files required by verification findings.
 
 - [ ] Run `pnpm format` and `pnpm format:check`.

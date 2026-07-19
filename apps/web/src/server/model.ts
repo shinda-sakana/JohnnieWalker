@@ -1,6 +1,10 @@
 import { createOpenAI } from "@ai-sdk/openai"
 import { generateText, Output } from "ai"
-import { domainDistillResultSchema, reviewResultSchema } from "@browser-distill/shared"
+import {
+  buildSkillQualityReviewPrompt,
+  domainDistillResultSchema,
+  reviewResultSchema,
+} from "@browser-distill/shared"
 import type { ModelGateway } from "./services"
 
 function normalizeSlug(value: string, index: number) {
@@ -78,13 +82,27 @@ export function createDeepSeekGateway(apiKey = process.env.DEEPSEEK_API_KEY): Mo
     }
     throw new Error("Model JSON generation failed")
   }
+  const distillOutputInstruction = `Return only JSON with this exact shape: {"cards":[{"title":"...","summary":"...","keyPoints":["..."],"tags":["..."],"sourceContext":"..."}],"skillOperations":[{"operation":"create|update|unchanged","skillId":"required for update","slug":"required for create; optional for update/unchanged","name":"required for create; optional for update","summary":"required for create; optional for update","files":{"SKILL.md":"# Markdown","references/topic.md":"# Detail"},"changeSummary":"specific description of knowledge added, corrected, reorganized, or removed"}]}. Cards may be an empty array when the trusted user requirement only calls for creating or updating Skills. For unchanged, omit files, name, summary, and slug. For create/update, include the complete desired file set and keep detailed knowledge in references loaded from SKILL.md with distill:ref fences. Updates may omit slug, name, and summary to retain the existing metadata.`
+  const parseDistillResult = (value: unknown) =>
+    domainDistillResultSchema.parse(normalizeDistillOutput(value))
   return {
     async distill(prompt) {
       requireKey()
-      return generateJson(
-        `${prompt}\n\nReturn only JSON with this exact shape: {"cards":[{"title":"...","summary":"...","keyPoints":["..."],"tags":["..."],"sourceContext":"..."}],"skillOperations":[{"operation":"create|update|unchanged","skillId":"required for update","slug":"required for create; optional for update/unchanged","name":"required for create; optional for update","summary":"required for create; optional for update","files":{"SKILL.md":"# Markdown","references/topic.md":"# Detail"},"changeSummary":"..."}]}. Cards may be an empty array when the trusted user requirement only calls for creating or updating Skills. For unchanged, omit files, name, summary, and slug. For create/update, include the complete desired file set and keep detailed knowledge in references loaded from SKILL.md with distill:ref fences. Updates may omit slug, name, and summary to retain the existing metadata.`,
-        value => domainDistillResultSchema.parse(normalizeDistillOutput(value)),
+      const candidate = await generateJson(
+        `${prompt}\n\n${distillOutputInstruction}`,
+        parseDistillResult,
       )
+      if (!candidate.skillOperations.some(operation => operation.operation !== "unchanged"))
+        return candidate
+      try {
+        return await generateJson(
+          `${buildSkillQualityReviewPrompt(prompt, candidate)}\n\n${distillOutputInstruction}`,
+          parseDistillResult,
+        )
+      } catch (error) {
+        console.warn("Skill quality review failed; using validated candidate", error)
+        return candidate
+      }
     },
     async review(prompt) {
       requireKey()

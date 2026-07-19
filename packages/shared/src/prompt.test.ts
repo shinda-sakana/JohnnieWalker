@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildDistillPrompt, buildReviewPrompt } from "./index"
+import { buildDistillPrompt, buildReviewPrompt, buildSkillQualityReviewPrompt } from "./index"
 
 describe("prompt builders", () => {
   it("includes enabled personalization skills", () => {
@@ -32,5 +32,51 @@ describe("prompt builders", () => {
     )
     expect(prompt).toContain("Caching")
     expect(prompt).toContain("like")
+  })
+
+  it("defines a dense incremental editing contract for domain skills", () => {
+    const prompt = buildDistillPrompt(
+      {
+        title: "Page",
+        url: "https://example.com",
+        content: "New source evidence",
+        distillRequirement: "Focus on operational limits",
+      },
+      [],
+      [
+        {
+          id: "skill-1",
+          slug: "existing",
+          name: "Existing",
+          summary: "Existing knowledge",
+          files: { "SKILL.md": "# Existing" },
+        },
+      ],
+    )
+    expect(prompt).toMatch(/cover every applicable part of the trusted user requirement/i)
+    expect(prompt).toMatch(/preserve.*existing knowledge/i)
+    expect(prompt).toMatch(/integrate.*appropriate section/i)
+    expect(prompt).toMatch(/supported by.*evidence/i)
+    expect(prompt).toMatch(/complete desired file set/i)
+    expect(prompt).toMatch(/SKILL\.md.*concise/i)
+    expect(prompt).toContain("distill:ref")
+  })
+
+  it("builds an editorial review prompt with the source and candidate", () => {
+    const prompt = buildSkillQualityReviewPrompt("SOURCE PROMPT", {
+      cards: [],
+      skillOperations: [
+        {
+          operation: "unchanged",
+          changeSummary: "No changes",
+        },
+      ],
+    })
+    expect(prompt).toContain("SOURCE PROMPT")
+    expect(prompt).toContain('"skillOperations"')
+    expect(prompt).toMatch(/user requirement coverage/i)
+    expect(prompt).toMatch(/existing knowledge preservation/i)
+    expect(prompt).toMatch(/information density/i)
+    expect(prompt).toMatch(/return.*complete.*JSON/i)
   })
 })
