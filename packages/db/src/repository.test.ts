@@ -360,6 +360,65 @@ describe("DistillDatabase", () => {
     expect(db.getDomainSkill("example.com", "databases")).toBeUndefined()
     expect(db.listKnowledgeSkillQueue()).toEqual([])
   })
+
+  it("rolls back an update when its queue write fails", () => {
+    const created = db.applyDomainSkillVersion({
+      domain: "example.com",
+      slug: "databases",
+      name: "Databases",
+      summary: "Storage knowledge",
+      files: { "SKILL.md": "# Databases\n" },
+      sourceUrl: "https://example.com/one",
+      changeSummary: "created",
+    })
+    const beforeSkill = db.getDomainSkillById(created.skill.id)
+    const beforeQueue = db.listKnowledgeSkillQueue()
+    db.enqueueKnowledgeSkillChange = () => {
+      throw new Error("injected queue failure")
+    }
+
+    expect(() =>
+      db.applyDomainSkillOperations(
+        [
+          {
+            operation: "update",
+            skillId: created.skill.id,
+            files: { "SKILL.md": "# Databases\n\nIndexes.\n" },
+            changeSummary: "updated",
+          },
+        ],
+        { domain: "example.com", sourceUrl: "https://example.com/two" },
+      ),
+    ).toThrow("injected queue failure")
+    expect(db.getDomainSkillById(created.skill.id)).toEqual(beforeSkill)
+    expect(db.listKnowledgeSkillQueue()).toEqual(beforeQueue)
+  })
+
+  it("rolls back a delete when its queue write fails", () => {
+    const created = db.applyDomainSkillVersion({
+      domain: "example.com",
+      slug: "databases",
+      name: "Databases",
+      summary: "Storage knowledge",
+      files: { "SKILL.md": "# Databases\n" },
+      sourceUrl: "https://example.com/one",
+      changeSummary: "created",
+    })
+    const beforeSkill = db.getDomainSkillById(created.skill.id)
+    const beforeQueue = db.listKnowledgeSkillQueue()
+    db.enqueueKnowledgeSkillChange = () => {
+      throw new Error("injected queue failure")
+    }
+
+    expect(() =>
+      db.applyDomainSkillOperations(
+        [{ operation: "delete", skillId: created.skill.id, changeSummary: "removed" }],
+        { domain: "example.com", sourceUrl: "https://example.com/delete" },
+      ),
+    ).toThrow("injected queue failure")
+    expect(db.getDomainSkillById(created.skill.id)).toEqual(beforeSkill)
+    expect(db.listKnowledgeSkillQueue()).toEqual(beforeQueue)
+  })
 })
 
 describe("document snapshot sessions", () => {

@@ -57,21 +57,7 @@ describe("document session orchestration", () => {
         inaccessible: [],
       }
     })
-    const distill = vi.fn(async () => ({
-      cards: [
-        {
-          id: "card-1",
-          title: "Card",
-          summary: "Summary",
-          keyPoints: ["Point"],
-          tags: [],
-          favorite: false,
-          preference: null,
-        },
-      ],
-      domain: "example.com",
-      domainSkillChanges: [],
-    }))
+    const distill = vi.fn(async () => ({ domain: "example.com", domainSkillChanges: [] }))
     const publish = vi.fn()
     const sessions = createDocumentSessionService(db, { explore, distill, publish })
     const upload = sessions.createUpload({
@@ -184,7 +170,7 @@ describe("document session orchestration", () => {
         evidence: [{ nodeId: snapshot.root.id, content: "Content" }],
         inaccessible: [],
       }),
-      distill: async () => ({ cards: [], domain: "example.com", domainSkillChanges: [] }),
+      distill: async () => ({ domain: "example.com", domainSkillChanges: [] }),
       publish: () => {
         throw new Error("notification failed")
       },

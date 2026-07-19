@@ -95,14 +95,9 @@ export function createServices(
             sourceUrl: page.url,
           }),
           domainSkillChanges: DomainSkillChange[] = []
+        db.completeJob(job.id, [])
         for (const applied of appliedOperations) {
           if (applied.changed) {
-            await materialize(
-              skillRoot,
-              domain,
-              applied.skill!.slug,
-              applied.version!.files,
-            )
             const before = applied.previousFiles ? expandReferences(applied.previousFiles) : "",
               after = expandReferences(applied.version!.files)
             domainSkillChanges.push({
@@ -113,9 +108,13 @@ export function createServices(
               changeSummary: applied.version!.changeSummary,
               diff: createLineDiff(before, after),
             })
+            try {
+              await materialize(skillRoot, domain, applied.skill!.slug, applied.version!.files)
+            } catch (error) {
+              console.error("Failed to materialize committed domain skill", error)
+            }
           }
         }
-        db.completeJob(job.id, [])
         db.recordDomainDistillRun(domain, page.url, result.skillOperations, "succeeded")
         return { domain, domainSkillChanges }
       } catch (error) {

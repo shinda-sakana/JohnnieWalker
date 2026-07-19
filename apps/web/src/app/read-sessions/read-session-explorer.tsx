@@ -104,7 +104,7 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
   const [statusFilter, setStatusFilter] = useState("all")
   const [domainFilter, setDomainFilter] = useState("all")
   const [recordView, setRecordView] = useState<"simple" | "raw">("simple")
-  const [resultTab, setResultTab] = useState<"evidence" | "cards" | "skills">("evidence")
+  const [resultTab, setResultTab] = useState<"evidence" | "skills">("evidence")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [connection, setConnection] = useState<"connecting" | "live" | "fallback" | "complete">(
@@ -495,12 +495,6 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                     最终证据
                   </button>
                   <button
-                    className={resultTab === "cards" ? "active" : ""}
-                    onClick={() => setResultTab("cards")}
-                  >
-                    知识卡片 {result?.cards?.length ?? 0}
-                  </button>
-                  <button
                     className={resultTab === "skills" ? "active" : ""}
                     onClick={() => setResultTab("skills")}
                   >
@@ -520,29 +514,6 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                     </article>
                   ))}
                   {!context?.evidence?.length && <p className="muted">尚未生成最终证据。</p>}
-                </div>
-              )}
-              {resultTab === "cards" && (
-                <div className="output-grid">
-                  {result?.cards?.map((card: any) => (
-                    <article className="output-card" key={card.id ?? card.title}>
-                      <h3>{card.title}</h3>
-                      <p>{card.summary}</p>
-                      <ul>
-                        {card.keyPoints?.map((point: string) => (
-                          <li key={point}>{point}</li>
-                        ))}
-                      </ul>
-                      <div>
-                        {card.tags?.map((tag: string) => (
-                          <span className="tag" key={tag}>
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    </article>
-                  ))}
-                  {!result?.cards?.length && <p className="muted">尚未生成知识卡片。</p>}
                 </div>
               )}
               {resultTab === "skills" && (

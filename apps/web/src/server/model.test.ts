@@ -175,8 +175,12 @@ describe("DeepSeek model gateway", () => {
     }
     generateText
       .mockResolvedValueOnce({ output: candidate })
-      .mockResolvedValueOnce({ output: { cards: [], skillOperations: [] } })
-      .mockResolvedValueOnce({ output: { cards: [], skillOperations: [] } })
+      .mockResolvedValueOnce({
+        output: { skillOperations: [{ operation: "create", changeSummary: "Missing fields" }] },
+      })
+      .mockResolvedValueOnce({
+        output: { skillOperations: [{ operation: "create", changeSummary: "Still missing" }] },
+      })
     await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toEqual(candidate)
     expect(generateText).toHaveBeenCalledTimes(3)
     expect(report).toHaveBeenCalledOnce()

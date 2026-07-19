@@ -47,7 +47,10 @@ describe("business services", () => {
     expect(completeJob).toHaveBeenCalledWith(expect.any(String), [])
     expect(db.listCards()).toEqual([])
     expect(db.listKnowledgeSkillQueue()).toEqual([
-      expect.objectContaining({ operation: "upsert", targetVersionId: result.domainSkillChanges[0].versionId }),
+      expect.objectContaining({
+        operation: "upsert",
+        targetVersionId: result.domainSkillChanges[0].versionId,
+      }),
     ])
   })
 
@@ -181,5 +184,41 @@ describe("business services", () => {
     expect(result).not.toHaveProperty("cards")
     expect(result.domainSkillChanges).toHaveLength(1)
     expect(db.listCards()).toEqual([])
+  })
+
+  it("keeps the committed job, skill, and queue successful when materialization fails", async () => {
+    const db = createDatabase(":memory:")
+    databases.push(db)
+    const completeJob = vi.spyOn(db, "completeJob")
+    const failJob = vi.spyOn(db, "failJob")
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const services = createServices(db, model, {
+      materialize: async () => {
+        throw new Error("disk unavailable")
+      },
+    })
+
+    const result = await services.distillPage({
+      title: "Page",
+      url: "https://example.com/materialize",
+      content: "A sufficiently long readable page body.",
+    })
+
+    expect(result.domainSkillChanges).toHaveLength(1)
+    expect(completeJob).toHaveBeenCalledWith(expect.any(String), [])
+    expect(failJob).not.toHaveBeenCalled()
+    const jobId = completeJob.mock.calls[0][0]
+    expect(
+      (db as any).sqlite.prepare("SELECT status,error FROM jobs WHERE id=?").get(jobId),
+    ).toEqual({ status: "succeeded", error: null })
+    expect(db.getDomainSkill("example.com", "test-knowledge")).toBeDefined()
+    expect(db.listKnowledgeSkillQueue()).toEqual([
+      expect.objectContaining({ operation: "upsert", status: "pending" }),
+    ])
+    expect(report).toHaveBeenCalledWith(
+      "Failed to materialize committed domain skill",
+      expect.any(Error),
+    )
+    report.mockRestore()
   })
 })

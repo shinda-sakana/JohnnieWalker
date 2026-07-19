@@ -52,12 +52,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       { versionId } = restoreSchema.parse(await request.json()),
       db = runtime().db,
       result = db.restoreDomainSkillVersion(id, versionId)
-    await materializeSkill(
-      resolve(process.cwd(), "data/skills"),
-      result.skill.domain,
-      result.skill.slug,
-      result.skill.currentVersion.files,
-    )
+    try {
+      await materializeSkill(
+        resolve(process.cwd(), "data/skills"),
+        result.skill.domain,
+        result.skill.slug,
+        result.skill.currentVersion.files,
+      )
+    } catch (error) {
+      console.error("Failed to materialize committed domain skill restore", error)
+    }
     return json({ skillId: id, versionId: result.version?.id, changed: result.changed })
   } catch (e) {
     return failure(e)
