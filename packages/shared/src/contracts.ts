@@ -20,6 +20,21 @@ export const knowledgeCardSchema = z.object({
   createdAt: z.string().optional(),
 })
 
+export const knowledgeCardVersionSchema = knowledgeCardSchema
+  .omit({ id: true, favorite: true, preference: true, createdAt: true })
+  .extend({
+    id: z.string(),
+    cardId: z.string(),
+    parentVersionId: z.string().nullable(),
+    changeReason: z.string(),
+    createdAt: z.string(),
+  })
+
+export const cardSettingsSchema = z.object({
+  similarityThreshold: z.number().min(0).max(1),
+  topK: z.number().int().min(1),
+})
+
 const knowledgeCardDraftSchema = knowledgeCardSchema.omit({
   id: true,
   favorite: true,
@@ -126,6 +141,8 @@ export const domainDistillResultSchema = z
 
 export type PageInput = z.infer<typeof pageInputSchema>
 export type KnowledgeCard = z.infer<typeof knowledgeCardSchema>
+export type KnowledgeCardVersion = z.infer<typeof knowledgeCardVersionSchema>
+export type CardSettings = z.infer<typeof cardSettingsSchema>
 export type FeedbackPatch = z.infer<typeof feedbackPatchSchema>
 export type Settings = z.infer<typeof settingsSchema>
 export type ReviewResult = z.infer<typeof reviewResultSchema>

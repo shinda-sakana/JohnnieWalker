@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createHash } from "node:crypto"
-import { createDatabase, type DistillDatabase } from "./index"
+import Database from "better-sqlite3"
+import { createDatabase, DistillDatabase } from "./index"
 
 describe("DistillDatabase", () => {
   let db: DistillDatabase
@@ -29,6 +30,97 @@ describe("DistillDatabase", () => {
     const skill = db.createSkill("Interests", "Prefer systems topics", true, "manual")
     db.addSkillVersion(skill.id, "Prefer databases", "review")
     expect(db.listSkills()[0].versions).toHaveLength(2)
+  })
+
+  it("migrates a legacy card to exactly one immutable initial version", () => {
+    db.close()
+    const sqlite = new Database(":memory:")
+    sqlite.exec(`
+      CREATE TABLE pages (id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, content TEXT NOT NULL, description TEXT, created_at INTEGER NOT NULL);
+      CREATE TABLE jobs (id TEXT PRIMARY KEY, page_id TEXT NOT NULL REFERENCES pages(id), status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL, completed_at INTEGER);
+      CREATE TABLE cards (id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id), title TEXT NOT NULL, summary TEXT NOT NULL, key_points TEXT NOT NULL, tags TEXT NOT NULL, source_context TEXT, favorite INTEGER NOT NULL DEFAULT 0, preference TEXT, created_at INTEGER NOT NULL);
+      INSERT INTO pages VALUES ('page-1','Page','https://example.com','content',NULL,100);
+      INSERT INTO jobs VALUES ('job-1','page-1','succeeded',NULL,100,100);
+      INSERT INTO cards VALUES ('card-1','job-1','Legacy','Summary','["Point"]','["tag"]',NULL,1,'like',100);
+    `)
+    db = new DistillDatabase(sqlite)
+    expect(db.listCardVersions("card-1")).toHaveLength(1)
+    expect(db.listCards()[0]).toMatchObject({
+      id: "card-1",
+      title: "Legacy",
+      favorite: true,
+      preference: "like",
+    })
+  })
+
+  it("coalesces queued skill changes by skill ID", () => {
+    db.enqueueKnowledgeSkillChange("skill-1", "v1", "upsert")
+    db.enqueueKnowledgeSkillChange("skill-1", "v2", "upsert")
+    expect(db.listKnowledgeSkillQueue()).toMatchObject([
+      { skillId: "skill-1", targetVersionId: "v2", status: "pending", generation: 2 },
+    ])
+  })
+
+  it("keeps a newer generation pending when an older lease completes", () => {
+    db.enqueueKnowledgeSkillChange("skill-1", "v1", "upsert")
+    const leased = db.leaseKnowledgeSkillChange(100, 50)!
+    db.enqueueKnowledgeSkillChange("skill-1", "v2", "upsert")
+    db.completeKnowledgeSkillChange(leased.skillId, leased.generation)
+    expect(db.listKnowledgeSkillQueue()).toMatchObject([
+      { targetVersionId: "v2", status: "pending", generation: 2 },
+    ])
+  })
+
+  it("keeps a newer generation pending when an older lease retries", () => {
+    db.enqueueKnowledgeSkillChange("skill-1", "v1", "upsert")
+    const leased = db.leaseKnowledgeSkillChange(100, 50)!
+    db.enqueueKnowledgeSkillChange("skill-1", "v2", "upsert")
+    expect(db.retryKnowledgeSkillChange(leased.skillId, leased.generation, "failed", 500)).toBe(
+      false,
+    )
+    expect(db.listKnowledgeSkillQueue()).toMatchObject([
+      { targetVersionId: "v2", status: "pending", generation: 2, lastError: null },
+    ])
+  })
+
+  it("recovers an expired processing lease", () => {
+    db.enqueueKnowledgeSkillChange("skill-1", "v1", "upsert")
+    expect(db.leaseKnowledgeSkillChange(100, 50)?.generation).toBe(1)
+    expect(db.leaseKnowledgeSkillChange(149, 50)).toBeUndefined()
+    expect(db.leaseKnowledgeSkillChange(150, 50)).toMatchObject({
+      skillId: "skill-1",
+      status: "processing",
+      attempts: 2,
+    })
+  })
+
+  it("retains card feedback while switching immutable versions", () => {
+    const job = db.createJob({
+      title: "Page",
+      url: "https://example.com",
+      content: "A sufficiently long readable page body.",
+    })
+    const [card] = db.completeJob(job.id, [
+      { title: "First", summary: "Summary", keyPoints: ["Point"], tags: [] },
+    ])
+    db.updateFeedback(card.id, { preference: "like", favorite: true })
+    db.addKnowledgeCardVersion(card.id, {
+      title: "Second",
+      summary: "Revised",
+      keyPoints: ["New point"],
+      tags: ["new"],
+      changeReason: "skill update",
+    })
+    expect(db.listCardVersions(card.id)).toHaveLength(2)
+    expect(db.listCards()[0]).toMatchObject({
+      title: "Second",
+      preference: "like",
+      favorite: true,
+    })
+  })
+
+  it("creates default card retrieval settings", () => {
+    expect(db.getCardSettings()).toEqual({ similarityThreshold: 0.82, topK: 5 })
   })
 
   it("versions domain skill file snapshots and skips identical content", () => {
