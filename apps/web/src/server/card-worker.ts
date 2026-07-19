@@ -22,6 +22,7 @@ export function createCardWorker(deps: {
   leaseMs?: number
   retryBaseMs?: number
   retryMaxMs?: number
+  onPublished?: () => void
 }) {
   const now = deps.now ?? Date.now
   const leaseMs = deps.leaseMs ?? 60_000
@@ -201,6 +202,7 @@ export function createCardWorker(deps: {
         nextAttemptAt,
       )
     }
+    deps.onPublished?.()
     return true
   }
 

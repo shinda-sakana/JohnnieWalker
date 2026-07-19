@@ -50,8 +50,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const { id } = await params,
       { versionId } = restoreSchema.parse(await request.json()),
-      db = runtime().db,
+      activeRuntime = runtime(),
+      db = activeRuntime.db,
       result = db.restoreDomainSkillVersion(id, versionId)
+    if (result.changed) activeRuntime.notifySkillCommitted()
     try {
       await materializeSkill(
         resolve(process.cwd(), "data/skills"),

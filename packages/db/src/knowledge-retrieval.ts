@@ -386,6 +386,20 @@ export class KnowledgeRetriever {
     return rows.length
   }
 
+  hasSkillVersion(skillId: string, versionId: string) {
+    const chunks = this.sqlite
+      .prepare(
+        `SELECT COUNT(*) count FROM knowledge_skill_embedding_items i
+         JOIN knowledge_embedding_metadata m
+           ON m.source_type='skill' AND m.source_id=i.skill_id
+          AND m.source_version_id=i.version_id AND m.source_path=i.source_path
+          AND m.chunk_index=i.chunk_index
+         WHERE i.skill_id=? AND i.version_id=? AND m.stale=0`,
+      )
+      .get(skillId, versionId) as { count: number }
+    return chunks.count > 0
+  }
+
   findSimilarCards(
     vector: number[],
     options: { model?: string; threshold?: number; topK?: number } = {},

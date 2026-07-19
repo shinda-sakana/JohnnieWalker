@@ -57,6 +57,23 @@ describe("business services", () => {
     ])
   })
 
+  it("notifies the runtime only after a Skill mutation commits", async () => {
+    const db = createDatabase(":memory:")
+    databases.push(db)
+    const onSkillCommitted = vi.fn()
+    const services = createServices(db, model, {
+      materialize: async () => "test-path",
+      onSkillCommitted,
+    })
+    await services.distillPage({
+      title: "Page",
+      url: "https://example.com/hook",
+      content: "A sufficiently long readable page body.",
+    })
+    expect(db.listKnowledgeSkillQueue()).toHaveLength(1)
+    expect(onSkillCommitted).toHaveBeenCalledOnce()
+  })
+
   it("skips review without feedback and versions a skill after feedback", async () => {
     const { db, services } = setup()
     expect((await services.runReview("manual")).status).toBe("skipped")

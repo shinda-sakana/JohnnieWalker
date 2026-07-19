@@ -28,7 +28,7 @@ export async function PATCH(request: Request) {
       model: input.model,
       baseURL: input.baseURL,
     })
-    resetRuntime()
+    await resetRuntime()
     return json({ ...settings, ...publicModelConfig(model) })
   } catch (error) {
     return failure(error)

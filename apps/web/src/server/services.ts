@@ -37,7 +37,11 @@ export type DomainSkillChange = {
 export function createServices(
   db: DistillDatabase,
   model: ModelGateway,
-  options: { skillRoot?: string; materialize?: typeof materializeSkill } = {},
+  options: {
+    skillRoot?: string
+    materialize?: typeof materializeSkill
+    onSkillCommitted?: () => void
+  } = {},
 ) {
   let reviewRunning = false
   const skillRoot = options.skillRoot ?? resolve(process.cwd(), "data/skills"),
@@ -110,6 +114,7 @@ export function createServices(
           }),
           domainSkillChanges: DomainSkillChange[] = []
         db.completeJob(job.id, [])
+        if (appliedOperations.some(operation => operation.changed)) options.onSkillCommitted?.()
         for (const [index, applied] of appliedOperations.entries()) {
           if (applied.changed) {
             domainSkillChanges.push({

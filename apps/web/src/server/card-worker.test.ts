@@ -23,6 +23,22 @@ afterEach(() => {
 })
 
 describe("card worker", () => {
+  it("publishes after persisted worker progress", async () => {
+    const { db } = setup()
+    const onPublished = vi.fn()
+    const worker = createCardWorker({
+      db,
+      model: {
+        embedMany: async values => values.map(() => [1, 0]),
+        reconcile: async () => ({ decisions: [] }),
+      },
+      embeddingModel: "test",
+      onPublished,
+    })
+    expect(await worker.runOne()).toBe(true)
+    expect(onPublished).toHaveBeenCalledOnce()
+  })
+
   it("leases a persisted skill version and creates an indexed card atomically", async () => {
     const { db, skill, version } = setup()
     const reconcile = vi.fn(async (prompt: string) => {
