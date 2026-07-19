@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resetRuntime, runtime } from "./runtime"
+import { createCardSnapshotStream } from "./card-stream"
 
 describe("server runtime lifecycle", () => {
   const previousPath = process.env.DATABASE_PATH
@@ -65,6 +66,34 @@ describe("server runtime lifecycle", () => {
     })
     await expect(resetRuntime()).rejects.toThrow("close failed")
     expect(runtime()).not.toBe(active)
+  })
+
+  it("disconnects an old SSE across reset and reconnects on the stable global hub", async () => {
+    const active = runtime()
+    const scheduled: Array<() => void> = []
+    const reader = createCardSnapshotStream({
+      getSnapshot: active.getCardSnapshot,
+      subscribe: active.cardEvents.subscribe,
+      signal: new AbortController().signal,
+      schedule: callback => (scheduled.push(callback), callback),
+      clearSchedule: () => undefined,
+    }).getReader()
+    await reader.read()
+    await resetRuntime()
+    scheduled[1]()
+    expect((await reader.read()).done).toBe(true)
+
+    const replacement = runtime()
+    expect(replacement.cardEvents).toBe(active.cardEvents)
+    const reconnect = createCardSnapshotStream({
+      getSnapshot: replacement.getCardSnapshot,
+      subscribe: replacement.cardEvents.subscribe,
+      signal: new AbortController().signal,
+      schedule: callback => callback,
+      clearSchedule: () => undefined,
+    }).getReader()
+    expect(new TextDecoder().decode((await reconnect.read()).value)).toContain("event: snapshot")
+    await reconnect.cancel()
   })
 
   function persistentDatabase() {

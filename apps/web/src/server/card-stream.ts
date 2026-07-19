@@ -58,7 +58,13 @@ export function createCardSnapshotStream(options: {
       }
       const send = () => {
         if (closed) return
-        const detail = options.getSnapshot()
+        let detail: CardSnapshot
+        try {
+          detail = options.getSnapshot()
+        } catch {
+          close()
+          return
+        }
         const serialized = JSON.stringify(detail)
         if (serialized === lastSnapshot) return
         lastSnapshot = serialized

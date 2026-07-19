@@ -111,6 +111,29 @@ describe("knowledge card snapshot stream", () => {
     expect(clearSchedule).toHaveBeenCalledTimes(2)
   })
 
+  it("closes and cleans up when its database snapshot becomes unavailable", async () => {
+    let available = true
+    const scheduled: Array<() => void> = []
+    const unsubscribe = vi.fn()
+    const clearSchedule = vi.fn()
+    const reader = createCardSnapshotStream({
+      getSnapshot: () => {
+        if (!available) throw new Error("database closed")
+        return snapshot(0)
+      },
+      subscribe: () => unsubscribe,
+      signal: new AbortController().signal,
+      schedule: callback => (scheduled.push(callback), callback),
+      clearSchedule,
+    }).getReader()
+    await reader.read()
+    available = false
+    scheduled[1]()
+    expect((await reader.read()).done).toBe(true)
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    expect(clearSchedule).toHaveBeenCalledTimes(2)
+  })
+
   it("uses current database state for a reconnect snapshot", async () => {
     const test = harness(snapshot(9, 2))
     const reader = test.stream.getReader()

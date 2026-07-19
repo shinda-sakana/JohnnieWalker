@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { register } from "./instrumentation"
-import { resetRuntime, runtime } from "./server/runtime"
+import { resetRuntime, runSchedulerTick, runtime } from "./server/runtime"
 
 describe("node instrumentation", () => {
   const previousRuntime = process.env.NEXT_RUNTIME
@@ -27,5 +27,22 @@ describe("node instrumentation", () => {
     expect(runtime()).toBe(first)
     expect(interval).toHaveBeenCalledOnce()
     expect(unref).toHaveBeenCalledOnce()
+  })
+
+  it("skips a scheduler tick that overlaps a pending runtime reset", async () => {
+    process.env.NEXT_RUNTIME = "nodejs"
+    process.env.DATABASE_PATH = ":memory:"
+    await register()
+    const active = runtime()
+    let release: () => void = () => undefined
+    vi.spyOn(active.cardWorker, "stop").mockReturnValue(
+      new Promise(resolve => {
+        release = resolve
+      }),
+    )
+    const shutdown = resetRuntime()
+    await expect(runSchedulerTick()).resolves.toBeUndefined()
+    release()
+    await shutdown
   })
 })
