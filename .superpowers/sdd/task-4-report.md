@@ -74,6 +74,22 @@ A further regression test showed incompatible queries left physical mapping rows
 - Web model gateway suite: 8/8 passed.
 - DB and web typechecks passed.
 
+## Approved-spec quality follow-up
+
+The final quality follow-up removes physical-card-count KNN expansion:
+
+- A transparent SQLite connection proxy captured the real vec0 statement bindings. RED showed requested `topK=2` bound `k=5` after cleanup because five fresh physical rows remained.
+- Compatible retrieval now repairs stale/missing/incompatible legacy mappings first, then binds vec0 `k` to the requested Top-K. The same test verifies explicit `k=2` and default `k=5` with ten fresh rows.
+- Repair is set-oriented inside one transaction: delete vec0 rows by mapping subquery, then delete the corresponding relational mappings. Card and Skill cleanup no longer loops row-by-row.
+- Model/dimension mismatch returns before repair and remains strictly read-only.
+
+### Quality follow-up GREEN evidence
+
+- Real sqlite-vec retrieval suite: 13/13 passed.
+- Full DB suite: 34/34 passed.
+- Web model gateway suite: 8/8 passed.
+- DB and web typechecks passed.
+
 ## Second review follow-up
 
 The second review corrected generation ownership and query side effects:

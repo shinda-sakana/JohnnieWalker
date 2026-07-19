@@ -172,44 +172,50 @@ export class KnowledgeRetriever {
            WHERE embedding_model<>? OR dimensions<>?`,
         )
         .run(config.model, config.dimensions)
-      const staleCards = this.sqlite
+      this.sqlite
         .prepare(
-          `SELECT i.rowid FROM knowledge_card_embedding_items i
-           LEFT JOIN knowledge_embedding_metadata m
-             ON m.source_type='card' AND m.source_id=i.card_id AND m.source_version_id=i.version_id
-           WHERE m.source_id IS NULL OR m.stale=1`,
+          `DELETE FROM knowledge_card_vectors WHERE rowid IN (
+             SELECT i.rowid FROM knowledge_card_embedding_items i
+             LEFT JOIN knowledge_embedding_metadata m
+               ON m.source_type='card' AND m.source_id=i.card_id AND m.source_version_id=i.version_id
+             WHERE m.source_id IS NULL OR m.stale=1
+           )`,
         )
-        .all() as Array<{ rowid: number }>
-      const staleSkills = this.sqlite
+        .run()
+      this.sqlite
         .prepare(
-          `SELECT i.rowid FROM knowledge_skill_embedding_items i
-           LEFT JOIN knowledge_embedding_metadata m
-             ON m.source_type='skill' AND m.source_id=i.skill_id
-            AND m.source_version_id=i.version_id AND m.source_path=i.source_path
-            AND m.chunk_index=i.chunk_index
-           WHERE m.source_id IS NULL OR m.stale=1`,
+          `DELETE FROM knowledge_card_embedding_items WHERE rowid IN (
+             SELECT i.rowid FROM knowledge_card_embedding_items i
+             LEFT JOIN knowledge_embedding_metadata m
+               ON m.source_type='card' AND m.source_id=i.card_id AND m.source_version_id=i.version_id
+             WHERE m.source_id IS NULL OR m.stale=1
+           )`,
         )
-        .all() as Array<{ rowid: number }>
-      const removeCardVector = this.sqlite.prepare(
-        "DELETE FROM knowledge_card_vectors WHERE rowid=?",
-      )
-      const removeCardItem = this.sqlite.prepare(
-        "DELETE FROM knowledge_card_embedding_items WHERE rowid=?",
-      )
-      staleCards.forEach(({ rowid }) => {
-        removeCardVector.run(rowid)
-        removeCardItem.run(rowid)
-      })
-      const removeSkillVector = this.sqlite.prepare(
-        "DELETE FROM knowledge_skill_vectors WHERE rowid=?",
-      )
-      const removeSkillItem = this.sqlite.prepare(
-        "DELETE FROM knowledge_skill_embedding_items WHERE rowid=?",
-      )
-      staleSkills.forEach(({ rowid }) => {
-        removeSkillVector.run(rowid)
-        removeSkillItem.run(rowid)
-      })
+        .run()
+      this.sqlite
+        .prepare(
+          `DELETE FROM knowledge_skill_vectors WHERE rowid IN (
+             SELECT i.rowid FROM knowledge_skill_embedding_items i
+             LEFT JOIN knowledge_embedding_metadata m
+               ON m.source_type='skill' AND m.source_id=i.skill_id
+              AND m.source_version_id=i.version_id AND m.source_path=i.source_path
+              AND m.chunk_index=i.chunk_index
+             WHERE m.source_id IS NULL OR m.stale=1
+           )`,
+        )
+        .run()
+      this.sqlite
+        .prepare(
+          `DELETE FROM knowledge_skill_embedding_items WHERE rowid IN (
+             SELECT i.rowid FROM knowledge_skill_embedding_items i
+             LEFT JOIN knowledge_embedding_metadata m
+               ON m.source_type='skill' AND m.source_id=i.skill_id
+              AND m.source_version_id=i.version_id AND m.source_path=i.source_path
+              AND m.chunk_index=i.chunk_index
+             WHERE m.source_id IS NULL OR m.stale=1
+           )`,
+        )
+        .run()
     })()
   }
 
@@ -376,12 +382,7 @@ export class KnowledgeRetriever {
     const model = options.model ?? config.model
     if (config.model !== model) return searchResult([], "stale", "model")
     if (config.dimensions !== vector.length) return searchResult([], "stale", "dimensions")
-    const candidateCount = (
-      this.sqlite.prepare("SELECT count(*) count FROM knowledge_card_embedding_items").get() as {
-        count: number
-      }
-    ).count
-    if (!candidateCount) return searchResult([], "ready")
+    this.cleanupStalePhysicalRows()
     const rows = this.sqlite
       .prepare(
         `SELECT i.card_id cardId,i.version_id versionId,i.domain,i.text,v.distance
@@ -396,7 +397,7 @@ export class KnowledgeRetriever {
       .all(
         float32(vector),
         cosineDistanceLimit(threshold),
-        candidateCount,
+        topK,
         model,
         vector.length,
         topK,

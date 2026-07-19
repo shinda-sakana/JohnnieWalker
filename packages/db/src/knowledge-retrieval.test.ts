@@ -190,6 +190,62 @@ describe("local knowledge retrieval", () => {
     ).toEqual({ count: 1 })
   })
 
+  it("binds requested Top-K instead of the physical row count after stale cleanup", () => {
+    const database = new Database(":memory:")
+    databases.push(database)
+    const initial = new KnowledgeRetriever(database)
+    for (let index = 0; index < 20; index++)
+      initial.indexCard(
+        {
+          id: `card-${index}`,
+          versionId: `version-${index}`,
+          domain: "example.com",
+          text: `Card ${index}`,
+        },
+        { model: "embedding", vector: [1, index / 100] },
+      )
+    database
+      .prepare(
+        "UPDATE knowledge_embedding_metadata SET stale=1 WHERE source_id IN ('card-0','card-1','card-2','card-3','card-4','card-5','card-6','card-7','card-8','card-9')",
+      )
+      .run()
+
+    let boundK: unknown
+    const connection = new Proxy(database, {
+      get(target, property) {
+        if (property !== "prepare") {
+          const value = Reflect.get(target, property, target)
+          return typeof value === "function" ? value.bind(target) : value
+        }
+        return (sql: string) => {
+          const statement = target.prepare(sql)
+          if (!sql.includes("v.embedding MATCH")) return statement
+          return new Proxy(statement, {
+            get(statementTarget, statementProperty) {
+              if (statementProperty !== "all") {
+                const value = Reflect.get(statementTarget, statementProperty, statementTarget)
+                return typeof value === "function" ? value.bind(statementTarget) : value
+              }
+              return (...parameters: unknown[]) => {
+                boundK = parameters[2]
+                return statementTarget.all(...parameters)
+              }
+            },
+          })
+        }
+      },
+    }) as Database.Database
+    const reopened = new KnowledgeRetriever(connection)
+
+    expect(reopened.findSimilarCards([1, 0], { threshold: 0.5, topK: 2 })).toHaveLength(2)
+    expect(boundK).toBe(2)
+    expect(reopened.findSimilarCards([1, 0])).toHaveLength(5)
+    expect(boundK).toBe(5)
+    expect(
+      database.prepare("SELECT count(*) count FROM knowledge_card_embedding_items").get(),
+    ).toEqual({ count: 10 })
+  })
+
   it("starts a new physical generation when dimensions change", () => {
     const retriever = createRetriever()
     retriever.indexCard(
