@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest"
 import { buildDistillPrompt, buildReviewPrompt, buildSkillQualityReviewPrompt } from "./index"
 
 describe("prompt builders", () => {
+  it("explicitly prohibits knowledge card output", () => {
+    expect(
+      buildDistillPrompt(
+        { title: "Page", url: "https://example.com", content: "Readable content" },
+        [],
+        [],
+      ),
+    ).toContain("Do not create knowledge cards")
+  })
+
   it("includes enabled personalization skills", () => {
     const prompt = buildDistillPrompt(
       { title: "Page", url: "https://example.com", content: "Readable content" },
@@ -64,7 +74,6 @@ describe("prompt builders", () => {
 
   it("builds an editorial review prompt with the source and candidate", () => {
     const prompt = buildSkillQualityReviewPrompt("SOURCE PROMPT", {
-      cards: [],
       skillOperations: [
         {
           operation: "unchanged",

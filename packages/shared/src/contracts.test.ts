@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest"
 import { domainDistillResultSchema, knowledgeCardSchema, pageInputSchema } from "./index"
 
 describe("shared contracts", () => {
+  it("accepts a skill-only distillation result and rejects card output", () => {
+    expect(domainDistillResultSchema.parse({ skillOperations: [] })).toEqual({
+      skillOperations: [],
+    })
+    expect(() =>
+      domainDistillResultSchema.parse({ cards: [], skillOperations: [] }),
+    ).toThrow()
+  })
+
   it("rejects a page without readable content", () => {
     expect(
       pageInputSchema.safeParse({ title: "Empty", url: "https://example.com", content: "  " })
@@ -22,7 +31,6 @@ describe("shared contracts", () => {
 
   it("requires complete files for domain skill updates", () => {
     const result = domainDistillResultSchema.safeParse({
-      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
       skillOperations: [
         {
           operation: "update",
@@ -39,14 +47,6 @@ describe("shared contracts", () => {
 
   it("accepts an update that inherits existing skill metadata", () => {
     const result = domainDistillResultSchema.safeParse({
-      cards: [
-        {
-          title: "Card",
-          summary: "Summary",
-          keyPoints: ["Point"],
-          tags: [],
-        },
-      ],
       skillOperations: [
         {
           operation: "update",
@@ -63,7 +63,6 @@ describe("shared contracts", () => {
 
   it("accepts an update without a redundant slug when skillId identifies the existing skill", () => {
     const result = domainDistillResultSchema.safeParse({
-      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
       skillOperations: [
         {
           operation: "update",
@@ -78,7 +77,6 @@ describe("shared contracts", () => {
 
   it("still requires a slug when creating a new skill", () => {
     const result = domainDistillResultSchema.safeParse({
-      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
       skillOperations: [
         {
           operation: "create",
@@ -92,9 +90,8 @@ describe("shared contracts", () => {
     expect(result.success).toBe(false)
   })
 
-  it("accepts no cards when the distillation still produces a valid skill operation", () => {
+  it("accepts a valid skill operation", () => {
     const result = domainDistillResultSchema.safeParse({
-      cards: [],
       skillOperations: [
         {
           operation: "create",

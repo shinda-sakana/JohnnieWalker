@@ -118,10 +118,11 @@ export const domainSkillOperationSchema = z
         path: ["skillId"],
       })
   })
-export const domainDistillResultSchema = z.object({
-  cards: z.array(knowledgeCardDraftSchema).max(12),
-  skillOperations: z.array(domainSkillOperationSchema).min(1).max(8),
-})
+export const domainDistillResultSchema = z
+  .object({
+    skillOperations: z.array(domainSkillOperationSchema),
+  })
+  .strict()
 
 export type PageInput = z.infer<typeof pageInputSchema>
 export type KnowledgeCard = z.infer<typeof knowledgeCardSchema>

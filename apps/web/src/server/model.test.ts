@@ -21,7 +21,6 @@ describe("DeepSeek model gateway", () => {
 
   it("uses the provider's JSON output instead of parsing malformed response text", async () => {
     const output = {
-      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
       skillOperations: [
         {
           operation: "create",
@@ -46,7 +45,6 @@ describe("DeepSeek model gateway", () => {
 
   it("retries once when the model returns JSON that violates the result schema", async () => {
     const validOutput = {
-      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
       skillOperations: [
         {
           operation: "create",
@@ -59,7 +57,11 @@ describe("DeepSeek model gateway", () => {
       ],
     }
     generateText
-      .mockResolvedValueOnce({ output: { cards: validOutput.cards, skillOperations: [] } })
+      .mockResolvedValueOnce({
+        output: {
+          skillOperations: [{ operation: "create", changeSummary: "Missing required fields" }],
+        },
+      })
       .mockResolvedValueOnce({ output: validOutput })
       .mockResolvedValueOnce({ output: validOutput })
 
@@ -72,7 +74,6 @@ describe("DeepSeek model gateway", () => {
 
   it("accepts an update identified by skillId when the model omits the existing slug", async () => {
     const output = {
-      cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
       skillOperations: [
         {
           operation: "update",
@@ -90,7 +91,6 @@ describe("DeepSeek model gateway", () => {
   it("repairs omitted generated metadata before validating a skill-only response", async () => {
     generateText.mockResolvedValue({
       output: {
-        cards: [],
         skillOperations: [
           {
             operation: "create",
@@ -108,7 +108,6 @@ describe("DeepSeek model gateway", () => {
     })
 
     await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toMatchObject({
-      cards: [],
       skillOperations: [
         { slug: "nutrition-guide", changeSummary: "Created Nutrition Guide" },
         { changeSummary: "Updated skill" },
@@ -119,7 +118,6 @@ describe("DeepSeek model gateway", () => {
 
   it("uses the editorial review result as the final create or update result", async () => {
     const candidate = {
-      cards: [],
       skillOperations: [
         {
           operation: "create" as const,
@@ -156,7 +154,6 @@ describe("DeepSeek model gateway", () => {
 
   it("skips editorial review when every skill operation is unchanged", async () => {
     const output = {
-      cards: [],
       skillOperations: [{ operation: "unchanged" as const, changeSummary: "No new knowledge" }],
     }
     generateText.mockResolvedValueOnce({ output })
@@ -167,7 +164,6 @@ describe("DeepSeek model gateway", () => {
   it("falls back to a valid candidate when editorial review remains invalid", async () => {
     const report = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     const candidate = {
-      cards: [],
       skillOperations: [
         {
           operation: "update" as const,
