@@ -73,3 +73,28 @@ A further regression test showed incompatible queries left physical mapping rows
 - Full DB suite: 30/30 passed.
 - Web model gateway suite: 8/8 passed.
 - DB and web typechecks passed.
+
+## Second review follow-up
+
+The second review corrected generation ownership and query side effects:
+
+- Model/dimension mismatches in `findSimilarCards` are now strictly read-only and return an empty stale result. A subsequent compatible query sees the unchanged active generation.
+- `indexCard` and `indexSkill` now place generation reset, vec0 DDL/clear, config update, stale marking, and the triggering entity write inside one outer SQLite transaction.
+- Card metadata uses an ownership-safe conflict update, allowing the same card/version identity to become fresh in a new model or dimension generation.
+- Constructor cleanup removes physical vector/mapping rows with stale, missing, or active-config-incompatible metadata. Retrieval also asks vec0 for the physical candidate count before fresh metadata filtering and final Top-K limiting, preserving correctness if inconsistent legacy rows are encountered.
+
+### Second follow-up RED evidence
+
+Four real sqlite-vec tests failed before implementation:
+
+- incompatible queries deleted the active mapping (`count: 0` instead of `1`);
+- an injected entity mapping failure left the new model/3D config committed instead of rolling back to the old model/2D generation;
+- same-card/same-version reindex hit the metadata composite primary-key constraint;
+- a persisted stale nearest vector consumed Top-K and hid the fresh candidate.
+
+### Second follow-up GREEN evidence
+
+- Real sqlite-vec retrieval suite: 12/12 passed, including DDL rollback through an injected SQLite trigger failure.
+- Full DB suite: 33/33 passed.
+- Web model gateway suite: 8/8 passed.
+- DB and web typechecks passed.

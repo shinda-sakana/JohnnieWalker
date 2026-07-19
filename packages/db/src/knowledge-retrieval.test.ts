@@ -76,7 +76,7 @@ describe("local knowledge retrieval", () => {
     expect(results.map(result => result.domain)).toEqual(["first.example", "second.example"])
   })
 
-  it("returns stale without querying or mixing an incompatible model or dimension", () => {
+  it("keeps incompatible queries read-only and preserves the active generation", () => {
     const database = new Database(":memory:")
     databases.push(database)
     const retriever = new KnowledgeRetriever(database)
@@ -102,14 +102,14 @@ describe("local knowledge retrieval", () => {
     expect(wrongDimension).toHaveLength(0)
     expect(
       database.prepare("SELECT count(*) count FROM knowledge_card_embedding_items").get(),
-    ).toEqual({ count: 0 })
+    ).toEqual({ count: 1 })
     expect(
       database
         .prepare(
           "SELECT embedding_model model,dimensions,stale FROM knowledge_embedding_metadata WHERE source_type='card' AND source_id='card'",
         )
         .get(),
-    ).toEqual({ model: "embedding-a", dimensions: 2, stale: 1 })
+    ).toEqual({ model: "embedding-a", dimensions: 2, stale: 0 })
 
     expect(
       retriever.findSimilarCards([1, 0], {
@@ -117,15 +117,77 @@ describe("local knowledge retrieval", () => {
         threshold: 0.5,
         topK: 5,
       }),
-    ).toHaveLength(0)
+    ).toHaveLength(1)
+  })
 
+  it("rolls back generation reset when the triggering entity write fails", () => {
+    const database = new Database(":memory:")
+    databases.push(database)
+    const retriever = new KnowledgeRetriever(database)
     retriever.indexCard(
-      { id: "card", versionId: "card-v2", domain: "example.com", text: "Rebuilt" },
-      { model: "embedding-b", vector: [1, 0] },
+      { id: "stable", versionId: "stable-v1", domain: "example.com", text: "Stable" },
+      { model: "embedding-a", vector: [1, 0] },
     )
-    const rebuilt = retriever.findSimilarCards([1, 0], { model: "embedding-b" })
-    expect(rebuilt.status).toBe("ready")
-    expect(rebuilt.map(candidate => candidate.versionId)).toEqual(["card-v2"])
+    database.exec(`
+      CREATE TEMP TRIGGER fail_card_mapping BEFORE INSERT ON knowledge_card_embedding_items
+      WHEN NEW.card_id='fail' BEGIN SELECT RAISE(ABORT, 'injected entity write failure'); END;
+    `)
+
+    expect(() =>
+      retriever.indexCard(
+        { id: "fail", versionId: "fail-v1", domain: "example.com", text: "Fail" },
+        { model: "embedding-b", vector: [1, 0, 0] },
+      ),
+    ).toThrow(/injected entity write failure/)
+    expect(
+      database
+        .prepare("SELECT embedding_model model,dimensions FROM knowledge_vector_config WHERE id=1")
+        .get(),
+    ).toEqual({ model: "embedding-a", dimensions: 2 })
+    expect(retriever.findSimilarCards([1, 0]).map(candidate => candidate.cardId)).toEqual([
+      "stable",
+    ])
+  })
+
+  it("reindexes the same card version fresh in a new model generation", () => {
+    const retriever = createRetriever()
+    const card = { id: "card", versionId: "same-version", domain: "example.com", text: "Card" }
+    retriever.indexCard(card, { model: "embedding-a", vector: [1, 0] })
+
+    expect(retriever.indexCard(card, { model: "embedding-b", vector: [0, 1] })).toEqual({
+      status: "ready",
+    })
+    expect(
+      retriever.findSimilarCards([0, 1], { model: "embedding-b" }).map(result => result.cardId),
+    ).toEqual(["card"])
+  })
+
+  it("cleans legacy stale physical rows on construction before Top-K retrieval", () => {
+    const database = new Database(":memory:")
+    databases.push(database)
+    const first = new KnowledgeRetriever(database)
+    first.indexCard(
+      { id: "stale", versionId: "stale-v1", domain: "example.com", text: "Stale" },
+      { model: "embedding", vector: [1, 0] },
+    )
+    first.indexCard(
+      { id: "fresh", versionId: "fresh-v1", domain: "example.com", text: "Fresh" },
+      { model: "embedding", vector: [0.9, 0.4] },
+    )
+    database
+      .prepare("UPDATE knowledge_embedding_metadata SET stale=1 WHERE source_id='stale'")
+      .run()
+
+    const reopened = new KnowledgeRetriever(database)
+
+    expect(
+      reopened
+        .findSimilarCards([1, 0], { threshold: 0.5, topK: 1 })
+        .map(candidate => candidate.cardId),
+    ).toEqual(["fresh"])
+    expect(
+      database.prepare("SELECT count(*) count FROM knowledge_card_embedding_items").get(),
+    ).toEqual({ count: 1 })
   })
 
   it("starts a new physical generation when dimensions change", () => {

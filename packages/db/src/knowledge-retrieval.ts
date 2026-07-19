@@ -139,6 +139,7 @@ export class KnowledgeRetriever {
         PRIMARY KEY(source_type,source_id,source_version_id,source_path,chunk_index)
       );
     `)
+    if (this.config()) this.cleanupStalePhysicalRows()
   }
 
   private config() {
@@ -162,27 +163,75 @@ export class KnowledgeRetriever {
     this.sqlite.prepare("DELETE FROM knowledge_skill_vectors").run()
   }
 
+  private cleanupStalePhysicalRows() {
+    const config = this.config()!
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare(
+          `UPDATE knowledge_embedding_metadata SET stale=1
+           WHERE embedding_model<>? OR dimensions<>?`,
+        )
+        .run(config.model, config.dimensions)
+      const staleCards = this.sqlite
+        .prepare(
+          `SELECT i.rowid FROM knowledge_card_embedding_items i
+           LEFT JOIN knowledge_embedding_metadata m
+             ON m.source_type='card' AND m.source_id=i.card_id AND m.source_version_id=i.version_id
+           WHERE m.source_id IS NULL OR m.stale=1`,
+        )
+        .all() as Array<{ rowid: number }>
+      const staleSkills = this.sqlite
+        .prepare(
+          `SELECT i.rowid FROM knowledge_skill_embedding_items i
+           LEFT JOIN knowledge_embedding_metadata m
+             ON m.source_type='skill' AND m.source_id=i.skill_id
+            AND m.source_version_id=i.version_id AND m.source_path=i.source_path
+            AND m.chunk_index=i.chunk_index
+           WHERE m.source_id IS NULL OR m.stale=1`,
+        )
+        .all() as Array<{ rowid: number }>
+      const removeCardVector = this.sqlite.prepare(
+        "DELETE FROM knowledge_card_vectors WHERE rowid=?",
+      )
+      const removeCardItem = this.sqlite.prepare(
+        "DELETE FROM knowledge_card_embedding_items WHERE rowid=?",
+      )
+      staleCards.forEach(({ rowid }) => {
+        removeCardVector.run(rowid)
+        removeCardItem.run(rowid)
+      })
+      const removeSkillVector = this.sqlite.prepare(
+        "DELETE FROM knowledge_skill_vectors WHERE rowid=?",
+      )
+      const removeSkillItem = this.sqlite.prepare(
+        "DELETE FROM knowledge_skill_embedding_items WHERE rowid=?",
+      )
+      staleSkills.forEach(({ rowid }) => {
+        removeSkillVector.run(rowid)
+        removeSkillItem.run(rowid)
+      })
+    })()
+  }
+
   private ensureIndex(model: string, dimensions: number) {
     const current = this.config()
     if (current) {
       if (current.model === model && current.dimensions === dimensions) return
-      this.sqlite.transaction(() => {
-        if (current.dimensions === dimensions) {
-          this.invalidatePhysicalRows()
-        } else {
-          this.sqlite.prepare("UPDATE knowledge_embedding_metadata SET stale=1").run()
-          this.sqlite.prepare("DELETE FROM knowledge_card_embedding_items").run()
-          this.sqlite.prepare("DELETE FROM knowledge_skill_embedding_items").run()
-          this.sqlite.exec(`
+      if (current.dimensions === dimensions) {
+        this.invalidatePhysicalRows()
+      } else {
+        this.sqlite.prepare("UPDATE knowledge_embedding_metadata SET stale=1").run()
+        this.sqlite.prepare("DELETE FROM knowledge_card_embedding_items").run()
+        this.sqlite.prepare("DELETE FROM knowledge_skill_embedding_items").run()
+        this.sqlite.exec(`
             DROP TABLE knowledge_card_vectors;
             DROP TABLE knowledge_skill_vectors;
           `)
-          this.createPhysicalIndex(dimensions)
-        }
-        this.sqlite
-          .prepare("UPDATE knowledge_vector_config SET embedding_model=?,dimensions=? WHERE id=1")
-          .run(model, dimensions)
-      })()
+        this.createPhysicalIndex(dimensions)
+      }
+      this.sqlite
+        .prepare("UPDATE knowledge_vector_config SET embedding_model=?,dimensions=? WHERE id=1")
+        .run(model, dimensions)
       return
     }
     this.createPhysicalIndex(dimensions)
@@ -196,8 +245,8 @@ export class KnowledgeRetriever {
     embedding: EmbeddingVector,
   ) {
     validateVector(embedding.vector)
-    this.ensureIndex(embedding.model, embedding.vector.length)
     this.sqlite.transaction(() => {
+      this.ensureIndex(embedding.model, embedding.vector.length)
       const previous = this.sqlite
         .prepare("SELECT rowid FROM knowledge_card_embedding_items WHERE card_id=?")
         .get(card.id) as { rowid: number } | undefined
@@ -224,7 +273,10 @@ export class KnowledgeRetriever {
         .prepare(
           `INSERT INTO knowledge_embedding_metadata
             (source_type,source_id,source_version_id,source_path,chunk_index,content_hash,embedding_model,dimensions,stale,updated_at)
-           VALUES ('card',?,?, '',0,?,?,?,?,?)`,
+           VALUES ('card',?,?, '',0,?,?,?,?,?)
+           ON CONFLICT(source_type,source_id,source_version_id,source_path,chunk_index)
+           DO UPDATE SET content_hash=excluded.content_hash,embedding_model=excluded.embedding_model,
+             dimensions=excluded.dimensions,stale=0,updated_at=excluded.updated_at`,
         )
         .run(
           card.id,
@@ -247,8 +299,8 @@ export class KnowledgeRetriever {
     if (!dimensions || embedding.vectors.some(vector => vector.length !== dimensions))
       throw new Error("Skill embeddings must use one non-zero dimension")
     embedding.vectors.forEach(validateVector)
-    this.ensureIndex(embedding.model, dimensions)
     this.sqlite.transaction(() => {
+      this.ensureIndex(embedding.model, dimensions)
       this.removeSkill(version.skillId)
       const insertItem = this.sqlite.prepare(
         "INSERT INTO knowledge_skill_embedding_items (rowid,chunk_id,skill_id,version_id,source_path,chunk_index,content_hash,text) VALUES (?,?,?,?,?,?,?,?)",
@@ -322,14 +374,14 @@ export class KnowledgeRetriever {
     const config = this.config()
     if (!config) return searchResult([], "stale", "uninitialized")
     const model = options.model ?? config.model
-    if (config.model !== model) {
-      this.sqlite.transaction(() => this.invalidatePhysicalRows())()
-      return searchResult([], "stale", "model")
-    }
-    if (config.dimensions !== vector.length) {
-      this.sqlite.transaction(() => this.invalidatePhysicalRows())()
-      return searchResult([], "stale", "dimensions")
-    }
+    if (config.model !== model) return searchResult([], "stale", "model")
+    if (config.dimensions !== vector.length) return searchResult([], "stale", "dimensions")
+    const candidateCount = (
+      this.sqlite.prepare("SELECT count(*) count FROM knowledge_card_embedding_items").get() as {
+        count: number
+      }
+    ).count
+    if (!candidateCount) return searchResult([], "ready")
     const rows = this.sqlite
       .prepare(
         `SELECT i.card_id cardId,i.version_id versionId,i.domain,i.text,v.distance
@@ -344,7 +396,7 @@ export class KnowledgeRetriever {
       .all(
         float32(vector),
         cosineDistanceLimit(threshold),
-        topK,
+        candidateCount,
         model,
         vector.length,
         topK,
