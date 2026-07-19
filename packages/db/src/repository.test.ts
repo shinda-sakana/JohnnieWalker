@@ -28,6 +28,19 @@ describe("DistillDatabase", () => {
     expect(db.getFeedbackSince(0).map(item => item.signal)).toEqual(["like", "dislike", "favorite"])
   })
 
+  it("does not overwrite a succeeded job when a late failure is reported", () => {
+    const job = db.createJob({
+      title: "Page",
+      url: "https://example.com",
+      content: "A sufficiently long readable page body.",
+    })
+    db.completeJob(job.id, [])
+    db.failJob(job.id, "late failure")
+    expect(
+      (db as any).sqlite.prepare("SELECT status,error FROM jobs WHERE id=?").get(job.id),
+    ).toEqual({ status: "succeeded", error: null })
+  })
+
   it("creates default settings and versioned skills", () => {
     expect(db.getSettings()).toEqual({ autoReviewEnabled: true, reviewIntervalMinutes: 60 })
     const skill = db.createSkill("Interests", "Prefer systems topics", true, "manual")

@@ -268,7 +268,9 @@ export class DistillDatabase {
   }
   failJob(id: string, error: string) {
     this.sqlite
-      .prepare("UPDATE jobs SET status='failed', error=?, completed_at=? WHERE id=?")
+      .prepare(
+        "UPDATE jobs SET status='failed', error=?, completed_at=? WHERE id=? AND status='running'",
+      )
       .run(error, Date.now(), id)
   }
   completeJob(jobId: string, drafts: CardDraft[]): StoredCard[] {
@@ -739,8 +741,7 @@ export class DistillDatabase {
   ): DomainSkillMutationResult[] {
     return this.sqlite.transaction((): DomainSkillMutationResult[] =>
       operations.map((operation): DomainSkillMutationResult => {
-        if (operation.operation === "unchanged")
-          return { operation: "unchanged", changed: false }
+        if (operation.operation === "unchanged") return { operation: "unchanged", changed: false }
 
         const current =
           operation.operation === "create"

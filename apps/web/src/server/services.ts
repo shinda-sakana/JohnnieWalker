@@ -90,23 +90,32 @@ export function createServices(
             changeSummary: operation.changeSummary,
           }
         })
+        const preparedDiffs = operations.map(operation => {
+          if (operation.operation === "unchanged" || operation.operation === "delete")
+            return undefined
+          const current =
+              operation.operation === "update"
+                ? db.getDomainSkillById(operation.skillId)
+                : undefined,
+            before = current ? expandReferences(current.currentVersion.files) : "",
+            after = expandReferences(operation.files)
+          return createLineDiff(before, after)
+        })
         const appliedOperations = db.applyDomainSkillOperations(operations, {
             domain,
             sourceUrl: page.url,
           }),
           domainSkillChanges: DomainSkillChange[] = []
         db.completeJob(job.id, [])
-        for (const applied of appliedOperations) {
+        for (const [index, applied] of appliedOperations.entries()) {
           if (applied.changed) {
-            const before = applied.previousFiles ? expandReferences(applied.previousFiles) : "",
-              after = expandReferences(applied.version!.files)
             domainSkillChanges.push({
               skillId: applied.skill!.id,
               slug: applied.skill!.slug,
               name: applied.skill!.name,
               versionId: applied.version!.id,
               changeSummary: applied.version!.changeSummary,
-              diff: createLineDiff(before, after),
+              diff: preparedDiffs[index]!,
             })
             try {
               await materialize(skillRoot, domain, applied.skill!.slug, applied.version!.files)
@@ -115,7 +124,11 @@ export function createServices(
             }
           }
         }
-        db.recordDomainDistillRun(domain, page.url, result.skillOperations, "succeeded")
+        try {
+          db.recordDomainDistillRun(domain, page.url, result.skillOperations, "succeeded")
+        } catch (error) {
+          console.error("Failed to record committed domain skill distillation", error)
+        }
         return { domain, domainSkillChanges }
       } catch (error) {
         db.failJob(job.id, error instanceof Error ? error.message : "Unknown model error")

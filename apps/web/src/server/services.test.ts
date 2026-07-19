@@ -221,4 +221,71 @@ describe("business services", () => {
     )
     report.mockRestore()
   })
+
+  it("rejects cyclic skill references before committing the skill and queue", async () => {
+    const db = createDatabase(":memory:")
+    databases.push(db)
+    const cyclicModel: ModelGateway = {
+      ...model,
+      async distill() {
+        return {
+          skillOperations: [
+            {
+              operation: "create" as const,
+              slug: "cyclic",
+              name: "Cyclic",
+              summary: "Cyclic references",
+              files: {
+                "SKILL.md": "# Cyclic\n\n```distill:ref\na.md\n```\n",
+                "a.md": "```distill:ref\nb.md\n```\n",
+                "b.md": "```distill:ref\na.md\n```\n",
+              },
+              changeSummary: "cyclic",
+            },
+          ],
+        }
+      },
+    }
+    const services = createServices(db, cyclicModel, { materialize: async () => "test-path" })
+
+    await expect(
+      services.distillPage({
+        title: "Page",
+        url: "https://example.com/cyclic",
+        content: "A sufficiently long readable page body.",
+      }),
+    ).rejects.toThrow("Reference cycle detected")
+    expect(db.getDomainSkill("example.com", "cyclic")).toBeUndefined()
+    expect(db.listKnowledgeSkillQueue()).toEqual([])
+  })
+
+  it("keeps a committed job successful when audit recording fails", async () => {
+    const db = createDatabase(":memory:")
+    databases.push(db)
+    const completeJob = vi.spyOn(db, "completeJob")
+    vi.spyOn(db, "recordDomainDistillRun").mockImplementation(() => {
+      throw new Error("audit unavailable")
+    })
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const services = createServices(db, model, { materialize: async () => "test-path" })
+
+    await expect(
+      services.distillPage({
+        title: "Page",
+        url: "https://example.com/audit",
+        content: "A sufficiently long readable page body.",
+      }),
+    ).resolves.toMatchObject({ domainSkillChanges: [expect.any(Object)] })
+    const jobId = completeJob.mock.calls[0][0]
+    expect(
+      (db as any).sqlite.prepare("SELECT status,error FROM jobs WHERE id=?").get(jobId),
+    ).toEqual({ status: "succeeded", error: null })
+    expect(db.getDomainSkill("example.com", "test-knowledge")).toBeDefined()
+    expect(db.listKnowledgeSkillQueue()).toHaveLength(1)
+    expect(report).toHaveBeenCalledWith(
+      "Failed to record committed domain skill distillation",
+      expect.any(Error),
+    )
+    report.mockRestore()
+  })
 })
