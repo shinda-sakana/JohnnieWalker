@@ -23,6 +23,44 @@ afterEach(() => {
 })
 
 describe("card worker", () => {
+  it("publishes only after a delete lease commits", async () => {
+    const { db, skill } = setup()
+    db.applyDomainSkillOperations(
+      [{ operation: "delete", skillId: skill.id, changeSummary: "delete" }],
+      { domain: skill.domain, sourceUrl: "https://example.com/delete" },
+    )
+    const onPublished = vi.fn()
+    const worker = createCardWorker({
+      db,
+      model: { embedMany: vi.fn(), reconcile: vi.fn() },
+      embeddingModel: "test",
+      onPublished,
+    })
+    const commit = vi.spyOn(db, "commitDeletedSkillLease")
+    await worker.runOne()
+    expect(commit).toHaveReturnedWith(true)
+    expect(onPublished).toHaveBeenCalledOnce()
+  })
+
+  it("does not publish when delete commit and retry both lose ownership", async () => {
+    const { db, skill } = setup()
+    db.applyDomainSkillOperations(
+      [{ operation: "delete", skillId: skill.id, changeSummary: "delete" }],
+      { domain: skill.domain, sourceUrl: "https://example.com/delete" },
+    )
+    vi.spyOn(db, "commitDeletedSkillLease").mockReturnValue(false)
+    vi.spyOn(db, "retryKnowledgeSkillChange").mockReturnValue(false)
+    const onPublished = vi.fn()
+    const worker = createCardWorker({
+      db,
+      model: { embedMany: vi.fn(), reconcile: vi.fn() },
+      embeddingModel: "test",
+      onPublished,
+    })
+    await worker.runOne()
+    expect(onPublished).not.toHaveBeenCalled()
+  })
+
   it("publishes after persisted worker progress", async () => {
     const { db } = setup()
     const onPublished = vi.fn()

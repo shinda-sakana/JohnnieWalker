@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
+import { createDatabase } from "@browser-distill/db"
 import { createCardEventHub } from "./card-events"
-import { createCardSnapshotStream, type CardSnapshot } from "./card-stream"
+import {
+  createCardSnapshotProvider,
+  createCardSnapshotStream,
+  type CardSnapshot,
+} from "./card-stream"
 
 const decoder = new TextDecoder()
 
@@ -90,6 +95,22 @@ describe("knowledge card snapshot stream", () => {
     expect(schedule).not.toHaveBeenCalled()
   })
 
+  it("cleans up its subscription and both schedules when the reader cancels", async () => {
+    const unsubscribe = vi.fn()
+    const clearSchedule = vi.fn()
+    const reader = createCardSnapshotStream({
+      getSnapshot: () => snapshot(0),
+      subscribe: () => unsubscribe,
+      signal: new AbortController().signal,
+      schedule: callback => callback,
+      clearSchedule,
+    }).getReader()
+    await reader.read()
+    await reader.cancel()
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    expect(clearSchedule).toHaveBeenCalledTimes(2)
+  })
+
   it("uses current database state for a reconnect snapshot", async () => {
     const test = harness(snapshot(9, 2))
     const reader = test.stream.getReader()
@@ -97,5 +118,46 @@ describe("knowledge card snapshot stream", () => {
     expect(first).toContain('"revision":9')
     expect(first).toContain('"pending":2')
     await reader.cancel()
+  })
+
+  it("polls and reconnects from current database queue state after a lost publish", async () => {
+    const db = createDatabase(":memory:")
+    const applied = db.applyDomainSkillVersion({
+      domain: "example.com",
+      slug: "db",
+      name: "Database",
+      summary: "Database",
+      files: { "SKILL.md": "# Database" },
+      sourceUrl: "https://example.com",
+      changeSummary: "create",
+    })
+    const scheduled: Array<() => void> = []
+    const getSnapshot = createCardSnapshotProvider(db, () => 7)
+    const stream = createCardSnapshotStream({
+      getSnapshot,
+      subscribe: () => () => undefined,
+      signal: new AbortController().signal,
+      schedule: callback => (scheduled.push(callback), callback),
+      clearSchedule: () => undefined,
+    })
+    const reader = stream.getReader()
+    expect(decoder.decode((await reader.read()).value)).toContain('"pending":1')
+    db.leaseKnowledgeSkillChange(Date.now(), 60_000)
+    scheduled[1]()
+    expect(decoder.decode((await reader.read()).value)).toContain('"processing":1')
+    await reader.cancel()
+
+    const reconnect = createCardSnapshotStream({
+      getSnapshot,
+      subscribe: () => () => undefined,
+      signal: new AbortController().signal,
+      schedule: callback => callback,
+      clearSchedule: () => undefined,
+    }).getReader()
+    const payload = decoder.decode((await reconnect.read()).value)
+    expect(payload).toContain(`"id":"${applied.skill.id}"`)
+    expect(payload).toContain('"revision":7')
+    await reconnect.cancel()
+    db.close()
   })
 })

@@ -42,7 +42,8 @@ describe("domain skill restore route", () => {
       sourceUrl: "https://example.com/two",
       changeSummary: "two",
     })
-    runtime.mockReturnValue({ db })
+    const notifySkillCommitted = vi.fn()
+    runtime.mockReturnValue({ db, notifySkillCommitted })
     materialize.mockRejectedValue(new Error("disk unavailable"))
     const report = vi.spyOn(console, "error").mockImplementation(() => undefined)
 
@@ -61,6 +62,7 @@ describe("domain skill restore route", () => {
       operation: "upsert",
       generation: 3,
     })
+    expect(notifySkillCommitted).toHaveBeenCalledOnce()
     expect(report).toHaveBeenCalledWith(
       "Failed to materialize committed domain skill restore",
       expect.any(Error),

@@ -53,9 +53,12 @@ export function createCardWorker(deps: {
   async function runOne() {
     const lease = deps.db.leaseKnowledgeSkillChange(safeClock(leaseMs), leaseMs)
     if (!lease) return false
+    let persisted = false
     try {
       if (lease.operation === "delete") {
-        deps.db.commitDeletedSkillLease(lease)
+        if (!deps.db.commitDeletedSkillLease(lease))
+          throw new Error("Delete lease was superseded before commit")
+        deps.onPublished?.()
         return true
       }
       const skill = deps.db.getDomainSkillById(lease.skillId)
@@ -188,13 +191,14 @@ export function createCardWorker(deps: {
         }
       }
       deps.db.commitCardWorkerLease(lease, mutations)
+      persisted = true
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const exponent = Math.max(0, Math.min(30, lease.attempts - 1))
       const delay = Math.min(retryMaxMs, retryBaseMs * 2 ** Math.min(exponent, 30))
       const safeNow = safeClock()
       const nextAttemptAt = Math.min(Number.MAX_SAFE_INTEGER, safeNow + delay)
-      deps.db.retryKnowledgeSkillChange(
+      persisted = deps.db.retryKnowledgeSkillChange(
         lease.skillId,
         lease.generation,
         lease.leaseToken,
@@ -202,7 +206,7 @@ export function createCardWorker(deps: {
         nextAttemptAt,
       )
     }
-    deps.onPublished?.()
+    if (persisted) deps.onPublished?.()
     return true
   }
 

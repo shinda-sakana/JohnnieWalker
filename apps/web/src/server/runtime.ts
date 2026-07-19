@@ -8,11 +8,12 @@ import { createDocumentSessionService } from "./document-sessions"
 import { createSessionEventHub } from "./session-events"
 import { createCardEventHub } from "./card-events"
 import { createCardWorker } from "./card-worker"
-import type { CardSnapshot } from "./card-stream"
+import { createCardSnapshotProvider } from "./card-stream"
 
 const globalRuntime = globalThis as typeof globalThis & {
   __browserDistill?: ReturnType<typeof makeRuntime>
   __browserDistillTimer?: NodeJS.Timeout
+  __browserDistillShutdown?: Promise<void>
 }
 config({ path: resolve(process.cwd(), "../../.env"), quiet: true })
 function makeRuntime() {
@@ -21,11 +22,12 @@ function makeRuntime() {
   const db = createDatabase(path)
   const model = createDeepSeekGateway()
   if (!model.reconcile) throw new Error("The configured model does not support card reconciliation")
+  const embeddingModel = model.embeddingModel ?? "deepseek-embedding"
   const cardEvents = createCardEventHub()
   const cardWorker = createCardWorker({
     db,
     model: { embedMany: model.embedMany, reconcile: model.reconcile },
-    embeddingModel: process.env.DEEPSEEK_EMBEDDING_MODEL?.trim() || "deepseek-embedding",
+    embeddingModel,
     onPublished: cardEvents.publish,
   })
   const notifySkillCommitted = () => {
@@ -42,27 +44,12 @@ function makeRuntime() {
   for (const skill of db.listDomainSkills()) {
     if (
       !queued.has(skill.id) &&
-      !db.knowledgeRetriever.hasSkillVersion(skill.id, skill.currentVersionId)
+      !db.knowledgeRetriever.hasCompleteSkillIndex(skill.currentVersion, embeddingModel)
     )
       db.enqueueKnowledgeSkillChange(skill.id, skill.currentVersionId, "upsert")
   }
   cardWorker.wake()
-  const getCardSnapshot = (): CardSnapshot => {
-    const queue = db.listKnowledgeSkillQueue()
-    const current = queue.find(item => item.status === "processing") ?? null
-    const skill = current ? db.getDomainSkillById(current.skillId) : undefined
-    return {
-      revision: cardEvents.revision,
-      queue: {
-        total: queue.length,
-        pending: queue.filter(item => item.status === "pending").length,
-        processing: queue.filter(item => item.status === "processing").length,
-        retryWait: queue.filter(item => item.status === "retry_wait").length,
-      },
-      currentSkill: current ? { id: current.skillId, name: skill?.name ?? current.skillId } : null,
-      retryCount: current?.attempts ?? Math.max(0, ...queue.map(item => item.attempts)),
-    }
-  }
+  const getCardSnapshot = createCardSnapshotProvider(db, () => cardEvents.revision)
   return {
     db,
     services,
@@ -75,15 +62,29 @@ function makeRuntime() {
   }
 }
 export function runtime() {
+  if (globalRuntime.__browserDistillShutdown)
+    throw new Error("Browser Distill runtime is shutting down")
   return (globalRuntime.__browserDistill ??= makeRuntime())
 }
 
-export async function resetRuntime() {
+export function resetRuntime() {
+  if (globalRuntime.__browserDistillShutdown) return globalRuntime.__browserDistillShutdown
   const current = globalRuntime.__browserDistill
-  if (!current) return
-  delete globalRuntime.__browserDistill
-  await current.cardWorker.stop()
-  current.db.close()
+  if (!current) return Promise.resolve()
+  const shutdown = (async () => {
+    try {
+      await current.cardWorker.stop()
+    } finally {
+      try {
+        current.db.close()
+      } finally {
+        delete globalRuntime.__browserDistill
+        delete globalRuntime.__browserDistillShutdown
+      }
+    }
+  })()
+  globalRuntime.__browserDistillShutdown = shutdown
+  return shutdown
 }
 export function startScheduler() {
   if (globalRuntime.__browserDistillTimer) return

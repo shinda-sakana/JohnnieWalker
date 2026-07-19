@@ -369,4 +369,39 @@ describe("local knowledge retrieval", () => {
     expect(retriever.removeSkill("skill")).toBe(2)
     expect(retriever.removeSkill("skill")).toBe(0)
   })
+
+  it("accepts only a complete current-model deterministic Skill index", () => {
+    const database = new Database(":memory:")
+    databases.push(database)
+    const retriever = new KnowledgeRetriever(database)
+    const version = {
+      id: "skill-version",
+      skillId: "skill",
+      files: { "SKILL.md": "One\n\nTwo" },
+      contentHash: "skill-hash",
+    }
+    const chunks = chunkKnowledgeSkill(version)
+    retriever.indexSkill(version, {
+      model: "embedding-a",
+      vectors: chunks.map((_, index) => [1, index]),
+    })
+    expect(retriever.hasCompleteSkillIndex(version, "embedding-a")).toBe(true)
+    expect(retriever.hasCompleteSkillIndex(version, "embedding-b")).toBe(false)
+
+    database
+      .prepare("DELETE FROM knowledge_skill_embedding_items WHERE chunk_id=?")
+      .run(chunks[0].id)
+    expect(retriever.hasCompleteSkillIndex(version, "embedding-a")).toBe(false)
+
+    retriever.indexSkill(version, {
+      model: "embedding-a",
+      vectors: chunks.map((_, index) => [1, index]),
+    })
+    database
+      .prepare(
+        "UPDATE knowledge_embedding_metadata SET content_hash='wrong' WHERE source_type='skill' AND source_id=?",
+      )
+      .run(version.skillId)
+    expect(retriever.hasCompleteSkillIndex(version, "embedding-a")).toBe(false)
+  })
 })

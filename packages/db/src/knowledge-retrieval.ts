@@ -386,18 +386,46 @@ export class KnowledgeRetriever {
     return rows.length
   }
 
-  hasSkillVersion(skillId: string, versionId: string) {
-    const chunks = this.sqlite
+  hasCompleteSkillIndex(version: SkillVersionForIndex, model: string) {
+    const config = this.config()
+    if (!config || config.model !== model) return false
+    const expected = chunkKnowledgeSkill(version)
+    if (!expected.length) return false
+    const rows = this.sqlite
       .prepare(
-        `SELECT COUNT(*) count FROM knowledge_skill_embedding_items i
+        `SELECT i.chunk_id chunkId,i.source_path path,i.chunk_index chunkIndex,
+                i.content_hash contentHash,m.content_hash metadataContentHash,
+                m.embedding_model model,m.dimensions,m.stale
+         FROM knowledge_skill_embedding_items i
          JOIN knowledge_embedding_metadata m
            ON m.source_type='skill' AND m.source_id=i.skill_id
           AND m.source_version_id=i.version_id AND m.source_path=i.source_path
           AND m.chunk_index=i.chunk_index
-         WHERE i.skill_id=? AND i.version_id=? AND m.stale=0`,
+         WHERE i.skill_id=? AND i.version_id=?`,
       )
-      .get(skillId, versionId) as { count: number }
-    return chunks.count > 0
+      .all(version.skillId, version.id) as Array<{
+      chunkId: string
+      path: string
+      chunkIndex: number
+      contentHash: string
+      metadataContentHash: string
+      model: string
+      dimensions: number
+      stale: number
+    }>
+    if (rows.length !== expected.length) return false
+    const actual = new Map(rows.map(row => [`${row.path}\0${row.chunkIndex}`, row]))
+    return expected.every(chunk => {
+      const row = actual.get(`${chunk.path}\0${chunk.index}`)
+      return (
+        row?.chunkId === chunk.id &&
+        row.contentHash === chunk.contentHash &&
+        row.metadataContentHash === chunk.contentHash &&
+        row.model === model &&
+        row.dimensions === config.dimensions &&
+        row.stale === 0
+      )
+    })
   }
 
   findSimilarCards(

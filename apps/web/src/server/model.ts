@@ -100,6 +100,7 @@ export function createDeepSeekGateway(
   const parseDistillResult = (value: unknown) =>
     domainDistillResultSchema.parse(normalizeDistillOutput(value))
   return {
+    embeddingModel: embeddingModelName,
     async embedMany(values) {
       requireKey()
       if (!values.length) return []

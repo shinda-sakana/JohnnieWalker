@@ -5,6 +5,25 @@ export type CardSnapshot = {
   retryCount: number
 }
 
+export function createCardSnapshotProvider(db: DistillDatabase, revision: () => number) {
+  return (): CardSnapshot => {
+    const queue = db.listKnowledgeSkillQueue()
+    const current = queue.find(item => item.status === "processing") ?? null
+    const skill = current ? db.getDomainSkillById(current.skillId) : undefined
+    return {
+      revision: revision(),
+      queue: {
+        total: queue.length,
+        pending: queue.filter(item => item.status === "pending").length,
+        processing: queue.filter(item => item.status === "processing").length,
+        retryWait: queue.filter(item => item.status === "retry_wait").length,
+      },
+      currentSkill: current ? { id: current.skillId, name: skill?.name ?? current.skillId } : null,
+      retryCount: current?.attempts ?? Math.max(0, ...queue.map(item => item.attempts)),
+    }
+  }
+}
+
 type Schedule = (callback: () => void, milliseconds: number) => unknown
 
 export function createCardSnapshotStream(options: {
@@ -62,3 +81,4 @@ export function createCardSnapshotStream(options: {
     },
   })
 }
+import type { DistillDatabase } from "@browser-distill/db"
