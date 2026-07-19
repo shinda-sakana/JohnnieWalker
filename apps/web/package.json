@@ -16,6 +16,8 @@
     "@browser-distill/db": "workspace:*",
     "@browser-distill/document-reader": "workspace:*",
     "@browser-distill/shared": "workspace:*",
+    "@codemirror/lang-markdown": "^6.5.1",
+    "@uiw/react-codemirror": "^4.25.11",
     "ai": "^7.0.31",
     "diff": "latest",
     "dotenv": "latest",

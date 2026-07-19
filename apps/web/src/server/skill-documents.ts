@@ -7,15 +7,15 @@ import type { SkillFiles } from "@browser-distill/db"
 
 const refPattern = /```distill:ref\s*\n([^\n`]+)\s*\n```/g
 const linkedRefPattern = /^[ \t]*(?:>[ \t]*)?\[distill:ref\]\(([^)\n]+)\)[ \t]*$/gm
+const quotedRefPattern = /^[ \t]*>[ \t]*distill:ref[ \t]+(\S+\.md)[ \t]*$/gm
 
 export function normalizeDistillReferences(files: SkillFiles): SkillFiles {
   return Object.fromEntries(
     Object.entries(files).map(([path, content]) => [
       path,
-      content.replace(
-        linkedRefPattern,
-        (_, raw) => `\`\`\`distill:ref\n${String(raw).trim()}\n\`\`\``,
-      ),
+      content
+        .replace(linkedRefPattern, (_, raw) => `\`\`\`distill:ref\n${String(raw).trim()}\n\`\`\``)
+        .replace(quotedRefPattern, (_, raw) => `\`\`\`distill:ref\n${String(raw).trim()}\n\`\`\``),
     ]),
   )
 }

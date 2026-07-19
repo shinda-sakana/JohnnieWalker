@@ -1,7 +1,20 @@
 "use client"
-import { useEffect, useMemo, useState } from "react"
-import ReactMarkdown from "react-markdown"
+
+import CodeMirror from "@uiw/react-codemirror"
+import { markdown } from "@codemirror/lang-markdown"
+import { useEffect, useMemo, useRef, useState } from "react"
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import {
+  ancestorDirectories,
+  buildFileTree,
+  decodeDistillReference,
+  defaultDocument,
+  prepareMarkdownReferences,
+  resolveSkillDocumentLink,
+  type FileTreeNode,
+} from "./skill-browser"
+
 type Version = {
   id: string
   parentVersionId: string | null
@@ -23,18 +36,71 @@ type Detail = {
   compareVersion: (Version & { expandedMarkdown: string }) | null
   diff: { value: string; type: "added" | "removed" | "unchanged" }[]
 }
-export function MarkdownDocument({ children }: { children: string }) {
+
+function openDirectoriesFor(path: string) {
+  return new Set(ancestorDirectories(path))
+}
+
+export function MarkdownDocument({
+  children,
+  currentPath,
+  files,
+  onOpen,
+}: {
+  children: string
+  currentPath: string
+  files: Record<string, string>
+  onOpen: (path: string) => void
+}) {
   return (
-    <article className="markdown">
+    <article className="markdown skill-markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        components={{ a: props => <a {...props} target="_blank" rel="noreferrer" /> }}
+        urlTransform={url => (url.startsWith("distill-ref:") ? url : defaultUrlTransform(url))}
+        components={{
+          a: ({ href, children: label, ...props }) => {
+            const reference = decodeDistillReference(href)
+            if (reference) {
+              const exists = files[reference] !== undefined
+              return (
+                <button
+                  className={`distill-reference ${exists ? "" : "missing"}`}
+                  disabled={!exists}
+                  onClick={() => exists && onOpen(reference)}
+                  type="button"
+                >
+                  <span>引用文档</span>
+                  <strong>{reference}</strong>
+                  <small>{exists ? "打开文档 →" : "目标文档不存在"}</small>
+                </button>
+              )
+            }
+            const internal = href ? resolveSkillDocumentLink(href, currentPath, files) : null
+            return internal ? (
+              <a
+                {...props}
+                href={href}
+                onClick={event => {
+                  event.preventDefault()
+                  onOpen(internal)
+                }}
+              >
+                {label}
+              </a>
+            ) : (
+              <a {...props} href={href} target="_blank" rel="noreferrer">
+                {label}
+              </a>
+            )
+          },
+        }}
       >
-        {children}
+        {prepareMarkdownReferences(children)}
       </ReactMarkdown>
     </article>
   )
 }
+
 export function DiffView({ parts }: { parts: Detail["diff"] }) {
   return (
     <pre className="diff">
@@ -46,29 +112,110 @@ export function DiffView({ parts }: { parts: Detail["diff"] }) {
     </pre>
   )
 }
+
+function FileTree({
+  nodes,
+  selected,
+  expanded,
+  onToggle,
+  onSelect,
+}: {
+  nodes: FileTreeNode[]
+  selected: string
+  expanded: Set<string>
+  onToggle: (path: string) => void
+  onSelect: (path: string) => void
+}) {
+  return (
+    <ul className="skill-file-tree">
+      {nodes.map(node => (
+        <li key={node.path}>
+          {node.type === "directory" ? (
+            <>
+              <button className="directory" onClick={() => onToggle(node.path)} type="button">
+                <span>{expanded.has(node.path) ? "▾" : "▸"}</span> {node.name}
+              </button>
+              {expanded.has(node.path) && node.children && (
+                <FileTree
+                  nodes={node.children}
+                  selected={selected}
+                  expanded={expanded}
+                  onToggle={onToggle}
+                  onSelect={onSelect}
+                />
+              )}
+            </>
+          ) : (
+            <button
+              className={`file ${selected === node.path ? "selected" : ""}`}
+              title={node.path}
+              onClick={() => onSelect(node.path)}
+              type="button"
+            >
+              <span>◇</span> {node.name}
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill[] }) {
-  const [selected, setSelected] = useState(initialSkills[0]?.id ?? ""),
-    [version, setVersion] = useState(initialSkills[0]?.currentVersionId ?? ""),
-    [compare, setCompare] = useState(""),
-    [mode, setMode] = useState<"preview" | "source" | "diff">("preview"),
-    [detail, setDetail] = useState<Detail | null>(null)
-  const skill = useMemo(() => initialSkills.find(s => s.id === selected), [initialSkills, selected])
+  const [selected, setSelected] = useState(initialSkills[0]?.id ?? "")
+  const [version, setVersion] = useState(initialSkills[0]?.currentVersionId ?? "")
+  const [compare, setCompare] = useState("")
+  const [mode, setMode] = useState<"preview" | "source" | "diff">("preview")
+  const [detail, setDetail] = useState<Detail | null>(null)
+  const [documentPath, setDocumentPath] = useState("SKILL.md")
+  const [expanded, setExpanded] = useState<Set<string>>(new Set(["references"]))
+  const [error, setError] = useState("")
+  const documentTop = useRef<HTMLDivElement>(null)
+  const skill = useMemo(
+    () => initialSkills.find(item => item.id === selected),
+    [initialSkills, selected],
+  )
+  const files = detail?.version.files ?? {}
+  const tree = useMemo(() => buildFileTree(files), [files])
+  const content = files[documentPath] ?? ""
+
   useEffect(() => {
     if (!selected || !version) return
     const query = new URLSearchParams({ version })
     if (compare) query.set("compare", compare)
+    setError("")
     fetch(`/api/domain-skills/${selected}?${query}`)
-      .then(r => r.json())
-      .then(setDetail)
+      .then(async response => {
+        const next = await response.json()
+        if (!response.ok) throw new Error(next.error ?? "加载 Skill 版本失败")
+        return next as Detail
+      })
+      .then(next => {
+        setDetail(next)
+        const entry = defaultDocument(next.version.files)
+        setDocumentPath(entry)
+        setExpanded(openDirectoriesFor(entry))
+      })
+      .catch(cause => setError(cause instanceof Error ? cause.message : "加载 Skill 版本失败"))
   }, [selected, version, compare])
+
   function choose(id: string) {
-    const next = initialSkills.find(s => s.id === id)
+    const next = initialSkills.find(item => item.id === id)
     setSelected(id)
     setVersion(next?.currentVersionId ?? "")
     setCompare("")
   }
+
+  function openDocument(path: string) {
+    if (files[path] === undefined) return
+    setDocumentPath(path)
+    setExpanded(current => new Set([...current, ...ancestorDirectories(path)]))
+    setMode(current => (current === "diff" ? "preview" : current))
+    requestAnimationFrame(() => documentTop.current?.scrollIntoView({ behavior: "smooth" }))
+  }
+
   async function restore() {
-    if (!detail || !confirm("恢复该版本并创建一个新版本？")) return
+    if (!detail || !confirm("恢复所选版本并创建一个新版本？")) return
     await fetch(`/api/domain-skills/${selected}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -76,7 +223,8 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
     })
     location.reload()
   }
-  const domains = [...new Set(initialSkills.map(s => s.domain))]
+
+  const domains = [...new Set(initialSkills.map(item => item.domain))]
   return (
     <div className="skill-browser">
       <aside>
@@ -84,7 +232,7 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
           <div key={domain}>
             <b>{domain}</b>
             {initialSkills
-              .filter(s => s.domain === domain)
+              .filter(item => item.domain === domain)
               .map(item => (
                 <button
                   className={selected === item.id ? "selected" : ""}
@@ -113,20 +261,20 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
               </button>
             </div>
             <div className="preview-toolbar">
-              <select value={version} onChange={e => setVersion(e.target.value)}>
-                {skill.versions.map(v => (
-                  <option value={v.id} key={v.id}>
-                    {new Date(v.createdAt).toLocaleString()} · {v.changeSummary}
+              <select value={version} onChange={event => setVersion(event.target.value)}>
+                {skill.versions.map(item => (
+                  <option value={item.id} key={item.id}>
+                    {new Date(item.createdAt).toLocaleString()} · {item.changeSummary}
                   </option>
                 ))}
               </select>
-              <select value={compare} onChange={e => setCompare(e.target.value)}>
+              <select value={compare} onChange={event => setCompare(event.target.value)}>
                 <option value="">对比父版本</option>
                 {skill.versions
-                  .filter(v => v.id !== version)
-                  .map(v => (
-                    <option value={v.id} key={v.id}>
-                      对比 {new Date(v.createdAt).toLocaleString()}
+                  .filter(item => item.id !== version)
+                  .map(item => (
+                    <option value={item.id} key={item.id}>
+                      对比 {new Date(item.createdAt).toLocaleString()}
                     </option>
                   ))}
               </select>
@@ -136,31 +284,71 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
                   onClick={() => setMode(item)}
                   key={item}
                 >
-                  {item === "preview"
-                    ? "整篇预览"
-                    : item === "source"
-                      ? "源 Markdown"
-                      : "版本 Diff"}
+                  {item === "preview" ? "Markdown 预览" : item === "source" ? "源码" : "版本 Diff"}
                 </button>
               ))}
             </div>
-            {detail && mode === "preview" && (
-              <MarkdownDocument>{detail.version.expandedMarkdown}</MarkdownDocument>
+            {error && <p className="error">{error}</p>}
+            {detail && (
+              <div className="skill-package-browser">
+                <nav className="skill-package-tree" aria-label="Skill 文件目录">
+                  <div>
+                    <strong>文件</strong>
+                    <small>{Object.keys(files).length} 个文档</small>
+                  </div>
+                  <FileTree
+                    nodes={tree}
+                    selected={documentPath}
+                    expanded={expanded}
+                    onToggle={path =>
+                      setExpanded(current => {
+                        const next = new Set(current)
+                        if (next.has(path)) next.delete(path)
+                        else next.add(path)
+                        return next
+                      })
+                    }
+                    onSelect={openDocument}
+                  />
+                </nav>
+                <div className="skill-document" ref={documentTop}>
+                  <div className="skill-document-heading">
+                    <span>当前文档</span>
+                    <code>{documentPath}</code>
+                  </div>
+                  {mode === "preview" && (
+                    <MarkdownDocument
+                      currentPath={documentPath}
+                      files={files}
+                      onOpen={openDocument}
+                    >
+                      {content}
+                    </MarkdownDocument>
+                  )}
+                  {mode === "source" && (
+                    <CodeMirror
+                      value={content}
+                      extensions={[markdown()]}
+                      editable={false}
+                      readOnly
+                      basicSetup={{
+                        lineNumbers: true,
+                        foldGutter: true,
+                        highlightActiveLine: false,
+                      }}
+                      theme="dark"
+                    />
+                  )}
+                  {mode === "diff" && <DiffView parts={detail.diff} />}
+                </div>
+              </div>
             )}
-            {detail && mode === "source" && (
-              <pre className="source">
-                {Object.entries(detail.version.files)
-                  .map(([path, content]) => `--- ${path} ---\n${content}`)
-                  .join("\n\n")}
-              </pre>
-            )}
-            {detail && mode === "diff" && <DiffView parts={detail.diff} />}
             <p className="muted">
               来源：<a href={detail?.version.sourceUrl}>{detail?.version.sourceUrl}</a>
             </p>
           </>
         ) : (
-          <p className="muted">尚无域名知识 Skill，请先从扩展蒸馏网页。</p>
+          <p className="muted">暂无域名知识 Skill，请先从扩展蒸馏网页。</p>
         )}
       </section>
     </div>

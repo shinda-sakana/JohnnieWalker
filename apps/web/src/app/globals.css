@@ -164,6 +164,111 @@ label {
 .skill-preview {
   min-width: 0;
 }
+.skill-package-browser {
+  display: grid;
+  grid-template-columns: minmax(190px, 250px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.skill-package-tree {
+  position: sticky;
+  top: 16px;
+  max-height: 72vh;
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid #2c3e61;
+  border-radius: 12px;
+  background: #0b1324;
+}
+.skill-package-tree > div {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: #dce7ff;
+}
+.skill-package-tree small {
+  color: #8396bd;
+}
+.skill-file-tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.skill-file-tree .skill-file-tree {
+  padding-left: 15px;
+}
+.skill-file-tree button {
+  width: 100%;
+  margin: 1px 0;
+  padding: 7px 8px;
+  border: 0;
+  text-align: left;
+  color: #aebddd;
+  background: transparent;
+}
+.skill-file-tree button:hover {
+  background: #192743;
+}
+.skill-file-tree button.selected {
+  color: #fff;
+  background: #294b88;
+}
+.skill-file-tree button.directory {
+  color: #8fb6ff;
+  font-weight: 700;
+}
+.skill-document {
+  min-width: 0;
+}
+.skill-document-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+  color: #91a4ca;
+}
+.skill-document-heading code {
+  overflow: hidden;
+  color: #cbd8f3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-document .cm-editor {
+  min-height: 520px;
+  border: 1px solid #2d4168;
+  border-radius: 13px;
+  overflow: hidden;
+  font-size: 13px;
+}
+.skill-document .cm-scroller {
+  min-height: 520px;
+  overflow: auto;
+}
+.distill-reference {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid #9dbaf0;
+  border-radius: 12px;
+  text-align: left;
+  color: #16366c;
+  background: linear-gradient(135deg, #eef5ff, #e5edff);
+}
+.distill-reference span,
+.distill-reference small {
+  color: #56709d;
+}
+.distill-reference:not(:disabled):hover {
+  border-color: #4d7fd4;
+  transform: translateY(-1px);
+}
+.distill-reference.missing {
+  border-color: #d5a5ad;
+  color: #773443;
+  background: #fff0f2;
+}
 .preview-toolbar {
   display: flex;
   gap: 8px;
@@ -225,6 +330,15 @@ label {
 .markdown pre code {
   background: transparent;
   padding: 0;
+}
+@media (max-width: 900px) {
+  .skill-package-browser {
+    grid-template-columns: 1fr;
+  }
+  .skill-package-tree {
+    position: static;
+    max-height: 300px;
+  }
 }
 .diff {
   white-space: pre-wrap;

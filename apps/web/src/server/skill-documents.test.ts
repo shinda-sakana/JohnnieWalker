@@ -26,6 +26,22 @@ describe("domain skill documents", () => {
     expect(expandReferences(files)).toContain("Quoted reference detail")
     expect(expandReferences(files)).toContain("Plain reference detail")
   })
+  it("normalizes plain blockquote references without consuming explanatory quotes", () => {
+    const files = {
+      "SKILL.md":
+        "# Main\n\n> distill:ref references/related-documents.md\n\n> distill:ref references/notes.md extra explanation",
+      "references/related-documents.md": "Related detail",
+    }
+    const normalized = validateSkillFiles(files)
+    expect(normalized["SKILL.md"]).toContain("```distill:ref\nreferences/related-documents.md\n```")
+    expect(normalized["SKILL.md"]).toContain("> distill:ref references/notes.md extra explanation")
+    expect(expandReferences(files)).toContain("Related detail")
+    expect(() =>
+      validateSkillFiles({
+        "SKILL.md": "> distill:ref ../secret.md",
+      }),
+    ).toThrow("safe relative")
+  })
   it("rejects traversal and reference cycles", () => {
     expect(() => validateSkillFiles({ "SKILL.md": "```distill:ref\n../secret.md\n```" })).toThrow(
       "safe relative",
