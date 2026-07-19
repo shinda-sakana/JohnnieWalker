@@ -19,6 +19,7 @@ import {
 } from "./skill-documents"
 
 export interface ModelGateway {
+  embedMany(values: string[]): Promise<number[][]>
   distill(prompt: string): Promise<DomainDistillResult>
   review(prompt: string): Promise<ReviewResult>
 }

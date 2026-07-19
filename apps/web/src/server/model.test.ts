@@ -1,23 +1,46 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const { generateText, jsonOutput } = vi.hoisted(() => ({
+const { embedMany, embeddingModel, generateText, jsonOutput } = vi.hoisted(() => ({
+  embedMany: vi.fn(),
+  embeddingModel: {},
   generateText: vi.fn(),
   jsonOutput: { type: "json" },
 }))
 
 vi.mock("ai", () => ({
+  embedMany,
   generateText,
   Output: { json: () => jsonOutput },
 }))
 
 vi.mock("@ai-sdk/openai", () => ({
-  createOpenAI: () => ({ chat: () => ({}) }),
+  createOpenAI: () => ({ chat: () => ({}), embeddingModel: () => embeddingModel }),
 }))
 
 import { createDeepSeekGateway } from "./model"
 
 describe("DeepSeek model gateway", () => {
-  beforeEach(() => generateText.mockReset())
+  beforeEach(() => {
+    generateText.mockReset()
+    embedMany.mockReset()
+  })
+
+  it("embeds batches through the configured compatible provider", async () => {
+    embedMany.mockResolvedValue({
+      embeddings: [
+        [1, 0],
+        [0, 1],
+      ],
+    })
+
+    await expect(
+      createDeepSeekGateway("test-key", "embedding-test").embedMany(["one", "two"]),
+    ).resolves.toEqual([
+      [1, 0],
+      [0, 1],
+    ])
+    expect(embedMany).toHaveBeenCalledWith({ model: embeddingModel, values: ["one", "two"] })
+  })
 
   it("uses the provider's JSON output instead of parsing malformed response text", async () => {
     const output = {

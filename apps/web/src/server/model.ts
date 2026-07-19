@@ -1,5 +1,5 @@
 import { createOpenAI } from "@ai-sdk/openai"
-import { generateText, Output } from "ai"
+import { embedMany, generateText, Output } from "ai"
 import {
   buildSkillQualityReviewPrompt,
   domainDistillResultSchema,
@@ -60,15 +60,23 @@ export function createDeepSeekModel(apiKey?: string) {
   return provider.chat(config.model)
 }
 
-export function createDeepSeekGateway(apiKey?: string): ModelGateway {
+export function createDeepSeekGateway(
+  apiKey?: string,
+  embeddingModelName = process.env.DEEPSEEK_EMBEDDING_MODEL?.trim(),
+): ModelGateway {
   const config = readModelConfig()
   const resolvedKey = apiKey ?? config.apiKey
   const requireKey = () => {
     if (!resolvedKey) throw new Error("DEEPSEEK_API_KEY is not configured")
   }
-  const model = resolvedKey
-    ? createDeepSeekModel(resolvedKey)
-    : createOpenAI({ apiKey: "missing" }).chat("deepseek-chat")
+  const provider = createOpenAI({
+    apiKey: resolvedKey || "missing",
+    baseURL: config.baseURL,
+  })
+  const model = provider.chat(config.model)
+  const embeddingModel = embeddingModelName
+    ? provider.embeddingModel(embeddingModelName)
+    : undefined
   const generateJson = async <T>(prompt: string, parse: (value: unknown) => T): Promise<T> => {
     let retryFeedback = ""
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -91,6 +99,14 @@ export function createDeepSeekGateway(apiKey?: string): ModelGateway {
   const parseDistillResult = (value: unknown) =>
     domainDistillResultSchema.parse(normalizeDistillOutput(value))
   return {
+    async embedMany(values) {
+      requireKey()
+      if (!values.length) return []
+      if (!embeddingModel)
+        throw new Error("DEEPSEEK_EMBEDDING_MODEL is not configured for this provider")
+      const result = await embedMany({ model: embeddingModel, values })
+      return result.embeddings
+    },
     async distill(prompt) {
       requireKey()
       const candidate = await generateJson(

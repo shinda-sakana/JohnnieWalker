@@ -3,6 +3,9 @@ import { createDatabase } from "@browser-distill/db"
 import { createServices, type ModelGateway } from "./services"
 
 const model: ModelGateway = {
+  async embedMany() {
+    return []
+  },
   async distill() {
     return {
       skillOperations: [

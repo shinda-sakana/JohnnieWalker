@@ -9,6 +9,8 @@ import type {
   PageInput,
   Settings,
 } from "@browser-distill/shared"
+export * from "./knowledge-retrieval"
+import { KnowledgeRetriever } from "./knowledge-retrieval"
 
 type CardDraft = Omit<KnowledgeCard, "id" | "favorite" | "preference" | "createdAt">
 export type StoredCard = KnowledgeCard & { id: string }
@@ -130,6 +132,8 @@ function serializeAgentContent(content: unknown) {
 }
 
 export class DistillDatabase {
+  readonly knowledgeRetriever: KnowledgeRetriever
+
   constructor(private readonly sqlite: Database.Database) {
     this.sqlite.pragma("foreign_keys = ON")
     this.sqlite.exec(`
@@ -210,6 +214,7 @@ export class DistillDatabase {
     this.ensureColumn("knowledge_skill_queue", "lease_token", "TEXT")
     this.ensureColumn("knowledge_skill_queue", "lease_generation", "INTEGER")
     this.migrateLegacyCardVersions()
+    this.knowledgeRetriever = new KnowledgeRetriever(this.sqlite)
   }
 
   private ensureColumn(table: string, column: string, definition: string) {
