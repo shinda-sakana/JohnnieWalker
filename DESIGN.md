@@ -1,8 +1,8 @@
-# Design System: Browser Distill Warm Workspace
+# Design System: JohnnieWalker Warm Workspace
 
 ## 1. Visual Theme & Atmosphere
 
-Browser Distill feels like a focused research desk: warm paper in the management workspace, warm charcoal in the browser extension, and a restrained terracotta accent connecting both. Density is balanced at 5/10, variance is structured-asymmetric at 6/10, and motion is restrained at 4/10. Information hierarchy comes from spacing, dividers, typography, and pane structure rather than stacked decorative cards.
+JohnnieWalker feels like a focused research desk: warm paper in the management workspace, warm charcoal in the browser extension, and a restrained terracotta accent connecting both. Density is balanced at 5/10, variance is structured-asymmetric at 6/10, and motion is restrained at 4/10. Information hierarchy comes from spacing, dividers, typography, and pane structure rather than stacked decorative cards.
 
 ## 2. Color Palette & Roles
 

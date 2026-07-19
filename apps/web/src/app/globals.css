@@ -116,18 +116,12 @@ textarea:focus-visible {
   text-decoration: none;
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 38px;
   height: 38px;
   flex: 0 0 auto;
   border-radius: 12px 12px 12px 4px;
-  color: #fff9f2;
-  background: var(--accent);
-  font:
-    700 14px "Geist Mono",
-    "Cascadia Code",
-    monospace;
+  object-fit: cover;
 }
 .brand strong,
 .brand small {

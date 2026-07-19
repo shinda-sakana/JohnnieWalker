@@ -4,6 +4,7 @@ import { api } from "./src/api"
 import { captureCurrentDocument } from "./src/document-capture"
 import { extractCurrentPage } from "./src/extract"
 import { uploadSnapshot } from "./src/snapshot-upload"
+import iconUrl from "url:./assets/icon.png"
 import "./style.css"
 
 export default function Popup() {
@@ -67,11 +68,9 @@ export default function Popup() {
     <main className="popup-shell">
       <header className="popup-header">
         <div className="identity">
-          <span className="brand-mark" aria-hidden="true">
-            B
-          </span>
+          <img className="brand-mark" src={iconUrl} alt="" />
           <div>
-            <b>Browser Distill</b>
+            <b>JohnnieWalker</b>
             <span className={`service-state ${online ? "ok" : "bad"}`}>
               <i aria-hidden="true" />
               {online ? "本地服务在线" : "服务未连接"}

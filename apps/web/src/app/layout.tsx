@@ -2,7 +2,7 @@ import Link from "next/link"
 import "./globals.css"
 
 export const metadata = {
-  title: "Browser Distill",
+  title: "JohnnieWalker",
   description: "Local AI webpage distillation",
 }
 
@@ -21,12 +21,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <body>
         <div className="app-shell">
           <aside className="app-rail">
-            <Link href="/" className="brand" aria-label="Browser Distill 首页">
-              <span className="brand-mark" aria-hidden="true">
-                B
-              </span>
+            <Link href="/" className="brand" aria-label="JohnnieWalker 首页">
+              <img className="brand-mark" src="/johnniewalker-icon.png" alt="" />
               <span>
-                <strong>Browser Distill</strong>
+                <strong>JohnnieWalker</strong>
                 <small>Knowledge workspace</small>
               </span>
             </Link>

@@ -83,15 +83,11 @@ textarea {
   gap: 10px;
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 34px;
   height: 34px;
   border-radius: 11px 11px 11px 4px;
-  color: #fff8ef;
-  background: var(--accent);
-  font-family: "Geist Mono", "Cascadia Code", monospace;
-  font-weight: 700;
+  object-fit: cover;
 }
 .identity b {
   display: block;

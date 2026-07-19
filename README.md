@@ -1,6 +1,6 @@
-# Browser Distill
+# JohnnieWalker
 
-Browser Distill 是一个本地优先的 Chrome 网页知识蒸馏工具。浏览器扩展冻结当前页面快照，本地 Next.js 服务通过 AI SDK 调用 DeepSeek，让文档 Agent 按结构逐步探索内容，再生成可持续迭代、带 references 和版本历史的知识 Skills。
+JohnnieWalker 是一个本地优先的 Chrome 网页知识蒸馏工具。浏览器扩展冻结当前页面快照，本地 Next.js 服务通过 AI SDK 调用 DeepSeek，让文档 Agent 按结构逐步探索内容，再生成可持续迭代、带 references 和版本历史的知识 Skills。
 
 ## 环境要求
 
