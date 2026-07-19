@@ -63,6 +63,33 @@ export type DomainSkill = {
   currentVersion: DomainSkillVersion
   versions: DomainSkillVersion[]
 }
+export type DomainSkillMutationOperation =
+  | {
+      operation: "create"
+      slug: string
+      name: string
+      summary: string
+      files: SkillFiles
+      changeSummary: string
+    }
+  | {
+      operation: "update"
+      skillId: string
+      slug?: string
+      name?: string
+      summary?: string
+      files: SkillFiles
+      changeSummary: string
+    }
+  | { operation: "unchanged"; skillId?: string; slug?: string; changeSummary: string }
+  | { operation: "delete"; skillId: string; changeSummary: string }
+export type DomainSkillMutationResult = {
+  operation: DomainSkillMutationOperation["operation"]
+  changed: boolean
+  skill?: DomainSkill
+  version?: DomainSkillVersion
+  previousFiles?: SkillFiles
+}
 export type DocumentReadStatus = "queued" | "reading" | "distilling" | "succeeded" | "failed"
 export type DocumentReadSession = {
   id: string
@@ -677,40 +704,118 @@ export class DistillDatabase {
     sourceUrl: string
     changeSummary: string
   }) {
-    const canonical = JSON.stringify(
-        Object.fromEntries(Object.entries(input.files).sort(([a], [b]) => a.localeCompare(b))),
-      ),
-      hash = createHash("sha256").update(canonical).digest("hex"),
-      now = Date.now()
-    let skill = this.getDomainSkill(input.domain, input.slug)
-    if (skill?.currentVersion.contentHash === hash) {
-      this.recordDomainDistillRun(
-        input.domain,
-        input.sourceUrl,
-        [{ operation: "unchanged", slug: input.slug }],
-        "succeeded",
-      )
-      return { skill, changed: false as const, version: undefined }
+    const existing = this.getDomainSkill(input.domain, input.slug)
+    const [result] = this.applyDomainSkillOperations(
+      [
+        existing
+          ? {
+              operation: "update" as const,
+              skillId: existing.id,
+              name: input.name,
+              summary: input.summary,
+              files: input.files,
+              changeSummary: input.changeSummary,
+            }
+          : {
+              operation: "create" as const,
+              slug: input.slug,
+              name: input.name,
+              summary: input.summary,
+              files: input.files,
+              changeSummary: input.changeSummary,
+            },
+      ],
+      { domain: input.domain, sourceUrl: input.sourceUrl },
+    )
+    return {
+      skill: result.skill!,
+      changed: result.changed,
+      version: result.version,
     }
-    const skillId = skill?.id ?? randomUUID(),
-      versionId = randomUUID(),
-      parent = skill?.currentVersionId ?? null
-    this.sqlite.transaction(() => {
-      if (!skill)
+  }
+  applyDomainSkillOperations(
+    operations: DomainSkillMutationOperation[],
+    source: { domain: string; sourceUrl: string },
+  ): DomainSkillMutationResult[] {
+    return this.sqlite.transaction((): DomainSkillMutationResult[] =>
+      operations.map((operation): DomainSkillMutationResult => {
+        if (operation.operation === "unchanged")
+          return { operation: "unchanged", changed: false }
+
+        const current =
+          operation.operation === "create"
+            ? this.getDomainSkill(source.domain, operation.slug)
+            : this.getDomainSkillById(operation.skillId)
+        if (operation.operation === "create" && current)
+          throw new Error("Domain skill already exists")
+        if (operation.operation !== "create" && (!current || current.domain !== source.domain))
+          throw new Error("Domain skill mutation target is invalid")
+
+        if (operation.operation === "delete") {
+          this.sqlite.prepare("DELETE FROM domain_skill_versions WHERE skill_id=?").run(current!.id)
+          this.sqlite.prepare("DELETE FROM domain_skills WHERE id=?").run(current!.id)
+          this.enqueueKnowledgeSkillChange(current!.id, null, "delete")
+          return {
+            operation: "delete",
+            changed: true,
+            skill: current,
+            previousFiles: current!.currentVersion.files,
+          }
+        }
+
+        const canonical = JSON.stringify(
+            Object.fromEntries(
+              Object.entries(operation.files).sort(([a], [b]) => a.localeCompare(b)),
+            ),
+          ),
+          hash = createHash("sha256").update(canonical).digest("hex")
+        if (current?.currentVersion.contentHash === hash)
+          return {
+            operation: operation.operation,
+            changed: false,
+            skill: current,
+            previousFiles: current.currentVersion.files,
+          }
+
+        const skillId = current?.id ?? randomUUID(),
+          versionId = randomUUID(),
+          now = Date.now(),
+          slug = current?.slug ?? operation.slug,
+          name = operation.name ?? current?.name,
+          summary = operation.summary ?? current?.summary
+        if (!slug || !name || !summary) throw new Error("Domain skill metadata is incomplete")
+        if (!current)
+          this.sqlite
+            .prepare("INSERT INTO domain_skills VALUES (?,?,?,?,?,?,?,?)")
+            .run(skillId, source.domain, slug, name, summary, versionId, now, now)
         this.sqlite
-          .prepare("INSERT INTO domain_skills VALUES (?,?,?,?,?,?,?,?)")
-          .run(skillId, input.domain, input.slug, input.name, input.summary, versionId, now, now)
-      this.sqlite
-        .prepare("INSERT INTO domain_skill_versions VALUES (?,?,?,?,?,?,?,?)")
-        .run(versionId, skillId, parent, canonical, hash, input.sourceUrl, input.changeSummary, now)
-      this.sqlite
-        .prepare(
-          "UPDATE domain_skills SET name=?,summary=?,current_version_id=?,updated_at=? WHERE id=?",
-        )
-        .run(input.name, input.summary, versionId, now, skillId)
-    })()
-    skill = this.getDomainSkill(input.domain, input.slug)!
-    return { skill, changed: true as const, version: skill.currentVersion }
+          .prepare("INSERT INTO domain_skill_versions VALUES (?,?,?,?,?,?,?,?)")
+          .run(
+            versionId,
+            skillId,
+            current?.currentVersionId ?? null,
+            canonical,
+            hash,
+            source.sourceUrl,
+            operation.changeSummary,
+            now,
+          )
+        this.sqlite
+          .prepare(
+            "UPDATE domain_skills SET name=?,summary=?,current_version_id=?,updated_at=? WHERE id=?",
+          )
+          .run(name, summary, versionId, now, skillId)
+        this.enqueueKnowledgeSkillChange(skillId, versionId, "upsert")
+        const skill = this.getDomainSkillById(skillId)!
+        return {
+          operation: operation.operation,
+          changed: true,
+          skill,
+          version: skill.currentVersion,
+          previousFiles: current?.currentVersion.files,
+        }
+      }),
+    )()
   }
   restoreDomainSkillVersion(skillId: string, versionId: string) {
     const skill = this.getDomainSkillById(skillId),

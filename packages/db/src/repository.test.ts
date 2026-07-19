@@ -267,6 +267,98 @@ describe("DistillDatabase", () => {
     const skill = db.getDomainSkill("example.com", "topic")!
     expect(skill.currentVersion.files["SKILL.md"]).toBe("# One\n")
     expect(skill.versions).toHaveLength(3)
+    expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({
+      skillId: skill.id,
+      targetVersionId: skill.currentVersionId,
+      operation: "upsert",
+      generation: 3,
+    })
+  })
+
+  it("atomically enqueues created, updated, and deleted domain skills", () => {
+    const [created] = db.applyDomainSkillOperations(
+      [
+        {
+          operation: "create",
+          slug: "databases",
+          name: "Databases",
+          summary: "Storage knowledge",
+          files: { "SKILL.md": "# Databases\n" },
+          changeSummary: "created",
+        },
+      ],
+      { domain: "example.com", sourceUrl: "https://example.com/one" },
+    )
+    const createdSkill = created.skill!
+    expect(db.listKnowledgeSkillQueue()).toEqual([
+      expect.objectContaining({
+        skillId: createdSkill.id,
+        targetVersionId: created.version?.id,
+        operation: "upsert",
+      }),
+    ])
+
+    const [updated] = db.applyDomainSkillOperations(
+      [
+        {
+          operation: "update",
+          skillId: createdSkill.id,
+          files: { "SKILL.md": "# Databases\n\nIndexes.\n" },
+          changeSummary: "updated",
+        },
+      ],
+      { domain: "example.com", sourceUrl: "https://example.com/two" },
+    )
+    expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({
+      skillId: createdSkill.id,
+      targetVersionId: updated.version?.id,
+      operation: "upsert",
+      generation: 2,
+    })
+
+    const [deleted] = db.applyDomainSkillOperations(
+      [{ operation: "delete", skillId: createdSkill.id, changeSummary: "removed" }],
+      { domain: "example.com", sourceUrl: "https://example.com/three" },
+    )
+    expect(deleted).toMatchObject({ operation: "delete", changed: true })
+    expect(db.getDomainSkillById(createdSkill.id)).toBeUndefined()
+    expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({
+      skillId: createdSkill.id,
+      targetVersionId: null,
+      operation: "delete",
+      generation: 3,
+    })
+  })
+
+  it("does not enqueue unchanged domain skill operations", () => {
+    db.applyDomainSkillOperations(
+      [{ operation: "unchanged", slug: "databases", changeSummary: "no new knowledge" }],
+      { domain: "example.com", sourceUrl: "https://example.com/one" },
+    )
+    expect(db.listKnowledgeSkillQueue()).toEqual([])
+  })
+
+  it("rolls back a domain skill mutation when its queue write fails", () => {
+    db.enqueueKnowledgeSkillChange = () => {
+      throw new Error("injected queue failure")
+    }
+    expect(() =>
+      db.applyDomainSkillOperations(
+        [
+          {
+            operation: "create",
+            slug: "databases",
+            name: "Databases",
+            summary: "Storage knowledge",
+            files: { "SKILL.md": "# Databases\n" },
+            changeSummary: "created",
+          },
+        ],
+        { domain: "example.com", sourceUrl: "https://example.com/one" },
+      ),
+    ).toThrow("injected queue failure")
+    expect(db.getDomainSkill("example.com", "databases")).toBeUndefined()
+    expect(db.listKnowledgeSkillQueue()).toEqual([])
   })
 })
 

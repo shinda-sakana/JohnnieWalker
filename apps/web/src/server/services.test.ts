@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { createDatabase } from "@browser-distill/db"
 import { createServices, type ModelGateway } from "./services"
 
@@ -37,13 +37,18 @@ describe("business services", () => {
 
   it("completes the legacy job with no cards for skill-only distillation", async () => {
     const { db, services } = setup()
+    const completeJob = vi.spyOn(db, "completeJob")
     const result = await services.distillPage({
       title: "Page",
       url: "https://example.com",
       content: "A sufficiently long readable page body.",
     })
-    expect(result.cards).toEqual([])
+    expect(result).not.toHaveProperty("cards")
+    expect(completeJob).toHaveBeenCalledWith(expect.any(String), [])
     expect(db.listCards()).toEqual([])
+    expect(db.listKnowledgeSkillQueue()).toEqual([
+      expect.objectContaining({ operation: "upsert", targetVersionId: result.domainSkillChanges[0].versionId }),
+    ])
   })
 
   it("skips review without feedback and versions a skill after feedback", async () => {
@@ -173,7 +178,7 @@ describe("business services", () => {
       url: "https://example.com/focused",
       content: "A sufficiently long readable page body for a focused update.",
     })
-    expect(result.cards).toEqual([])
+    expect(result).not.toHaveProperty("cards")
     expect(result.domainSkillChanges).toHaveLength(1)
     expect(db.listCards()).toEqual([])
   })

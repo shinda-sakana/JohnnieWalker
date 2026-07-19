@@ -1,4 +1,4 @@
-import type { DistillDatabase, StoredCard } from "@browser-distill/db"
+import type { DistillDatabase, DomainSkillMutationOperation } from "@browser-distill/db"
 import {
   buildDistillPrompt,
   buildReviewPrompt,
@@ -42,7 +42,7 @@ export function createServices(
   return {
     async distillPage(
       input: PageInput,
-    ): Promise<{ cards: StoredCard[]; domain: string; domainSkillChanges: DomainSkillChange[] }> {
+    ): Promise<{ domain: string; domainSkillChanges: DomainSkillChange[] }> {
       const page = pageInputSchema.parse(input),
         job = db.createJob(page)
       try {
@@ -63,43 +63,61 @@ export function createServices(
             ),
           ),
         )
-        const cards = db.completeJob(job.id, []),
-          domainSkillChanges: DomainSkillChange[] = []
-        for (const operation of result.skillOperations) {
-          if (operation.operation === "unchanged") continue
-          const current =
-            operation.operation === "update" ? db.getDomainSkillById(operation.skillId!) : undefined
-          if (operation.operation === "update" && (!current || current.domain !== domain))
-            throw new Error("Domain skill update target is invalid")
-          const files = validateSkillFiles(operation.files!),
-            before = current ? expandReferences(current.currentVersion.files) : "",
-            name = operation.name ?? current?.name,
-            summary = operation.summary ?? current?.summary
-          if (!name || !summary) throw new Error("Domain skill metadata is incomplete")
-          const applied = db.applyDomainSkillVersion({
-            domain,
-            slug: current?.slug ?? operation.slug!,
-            name,
-            summary,
-            files,
-            sourceUrl: page.url,
-            changeSummary: operation.changeSummary,
-          })
-          if (applied.changed) {
-            await materialize(skillRoot, domain, applied.skill.slug, files)
-            const after = expandReferences(files)
-            domainSkillChanges.push({
-              skillId: applied.skill.id,
-              slug: applied.skill.slug,
-              name: applied.skill.name,
-              versionId: applied.version!.id,
+        const operations: DomainSkillMutationOperation[] = result.skillOperations.map(operation => {
+          if (operation.operation === "unchanged")
+            return {
+              operation: "unchanged",
+              skillId: operation.skillId,
+              slug: operation.slug,
               changeSummary: operation.changeSummary,
+            }
+          if (operation.operation === "create")
+            return {
+              operation: "create",
+              slug: operation.slug!,
+              name: operation.name!,
+              summary: operation.summary!,
+              files: validateSkillFiles(operation.files!),
+              changeSummary: operation.changeSummary,
+            }
+          return {
+            operation: "update",
+            skillId: operation.skillId!,
+            slug: operation.slug,
+            name: operation.name,
+            summary: operation.summary,
+            files: validateSkillFiles(operation.files!),
+            changeSummary: operation.changeSummary,
+          }
+        })
+        const appliedOperations = db.applyDomainSkillOperations(operations, {
+            domain,
+            sourceUrl: page.url,
+          }),
+          domainSkillChanges: DomainSkillChange[] = []
+        for (const applied of appliedOperations) {
+          if (applied.changed) {
+            await materialize(
+              skillRoot,
+              domain,
+              applied.skill!.slug,
+              applied.version!.files,
+            )
+            const before = applied.previousFiles ? expandReferences(applied.previousFiles) : "",
+              after = expandReferences(applied.version!.files)
+            domainSkillChanges.push({
+              skillId: applied.skill!.id,
+              slug: applied.skill!.slug,
+              name: applied.skill!.name,
+              versionId: applied.version!.id,
+              changeSummary: applied.version!.changeSummary,
               diff: createLineDiff(before, after),
             })
           }
         }
+        db.completeJob(job.id, [])
         db.recordDomainDistillRun(domain, page.url, result.skillOperations, "succeeded")
-        return { cards, domain, domainSkillChanges }
+        return { domain, domainSkillChanges }
       } catch (error) {
         db.failJob(job.id, error instanceof Error ? error.message : "Unknown model error")
         throw error

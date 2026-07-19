@@ -13,7 +13,7 @@ import {
   type DocumentAgentMessage,
 } from "./document-agent"
 
-type DistillResult = { cards: unknown[]; domain: string; domainSkillChanges: unknown[] }
+type DistillResult = { cards?: unknown[]; domain: string; domainSkillChanges: unknown[] }
 
 export function createDocumentSessionService(
   db: DistillDatabase,
