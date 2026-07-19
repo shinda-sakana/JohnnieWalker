@@ -27,11 +27,30 @@ export function createCardWorker(deps: {
   const leaseMs = deps.leaseMs ?? 60_000
   const retryBaseMs = deps.retryBaseMs ?? 1_000
   const retryMaxMs = deps.retryMaxMs ?? 60_000
+  const validateDuration = (name: string, value: number) => {
+    if (
+      !Number.isFinite(value) ||
+      !Number.isSafeInteger(value) ||
+      value <= 0 ||
+      value > 2_147_483_647
+    )
+      throw new Error(`${name} must be a positive safe duration`)
+  }
+  validateDuration("leaseMs", leaseMs)
+  validateDuration("retryBaseMs", retryBaseMs)
+  validateDuration("retryMaxMs", retryMaxMs)
+  if (retryMaxMs < retryBaseMs) throw new Error("retryMaxMs must be at least retryBaseMs")
   let flight: Promise<void> | undefined
   let stopped = false
+  let wakeRequested = false
+  const safeClock = (reserve = 0) => {
+    const value = now()
+    if (!Number.isFinite(value)) return 0
+    return Math.max(0, Math.min(Number.MAX_SAFE_INTEGER - reserve, Math.trunc(value)))
+  }
 
   async function runOne() {
-    const lease = deps.db.leaseKnowledgeSkillChange(now(), leaseMs)
+    const lease = deps.db.leaseKnowledgeSkillChange(safeClock(leaseMs), leaseMs)
     if (!lease) return false
     try {
       if (lease.operation === "delete") {
@@ -46,12 +65,27 @@ export function createCardWorker(deps: {
       const chunks = chunkKnowledgeSkill(version)
       const vectors = await deps.model.embedMany(chunks.map(chunk => chunk.text))
       deps.db.knowledgeRetriever.indexSkill(version, { model: deps.embeddingModel, vectors })
-      const similarCards = vectors[0]
-        ? deps.db.knowledgeRetriever.findSimilarCards(vectors[0], {
-            model: deps.embeddingModel,
-            ...deps.db.getCardSettings(),
-          })
-        : []
+      const settings = deps.db.getCardSettings()
+      const merged = new Map<
+        string,
+        ReturnType<typeof deps.db.knowledgeRetriever.findSimilarCards>[number]
+      >()
+      for (const vector of vectors) {
+        const matches = deps.db.knowledgeRetriever.findSimilarCards(vector, {
+          model: deps.embeddingModel,
+          ...settings,
+        })
+        for (const match of matches) {
+          const current = merged.get(match.cardId)
+          if (!current || match.distance < current.distance) merged.set(match.cardId, match)
+        }
+      }
+      const similarCards = [...merged.values()]
+        .sort(
+          (left, right) =>
+            left.distance - right.distance || left.cardId.localeCompare(right.cardId),
+        )
+        .slice(0, settings.topK)
       const result = cardReconciliationResultSchema.parse(
         await deps.model.reconcile(
           buildCardReconciliationPrompt({
@@ -81,17 +115,31 @@ export function createCardWorker(deps: {
         ),
       )
       const mutations: CardWorkerMutation[] = []
+      const candidateIds = new Set(similarCards.map(card => card.cardId))
+      const candidateVersions = new Map(similarCards.map(card => [card.cardId, card.versionId]))
       let vectorIndex = 0
       for (const decision of result.decisions) {
         if (decision.operation === "unchanged") continue
+        if (
+          (decision.operation === "revise" || decision.operation === "archive") &&
+          !candidateIds.has(decision.cardId)
+        )
+          throw new Error("Card decision target was not supplied as a candidate")
         if (decision.operation === "archive")
-          mutations.push({ operation: "archive", cardId: decision.cardId })
+          mutations.push({
+            operation: "archive",
+            cardId: decision.cardId,
+            expectedVersionId: candidateVersions.get(decision.cardId)!,
+          })
         else {
           const vector = cardVectors[vectorIndex++]
           if (!vector) throw new Error("Card embedding result count mismatch")
           mutations.push({
             operation: decision.operation,
             ...(decision.operation === "revise" ? { cardId: decision.cardId } : {}),
+            ...(decision.operation === "revise"
+              ? { expectedVersionId: candidateVersions.get(decision.cardId)! }
+              : {}),
             card: decision.card,
             changeReason: decision.changeReason,
             sources: decision.supportingSkills,
@@ -102,25 +150,33 @@ export function createCardWorker(deps: {
       deps.db.commitCardWorkerLease(lease, mutations)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      const exponent = Math.max(0, lease.attempts - 1)
+      const exponent = Math.max(0, Math.min(30, lease.attempts - 1))
       const delay = Math.min(retryMaxMs, retryBaseMs * 2 ** Math.min(exponent, 30))
+      const safeNow = safeClock()
+      const nextAttemptAt = Math.min(Number.MAX_SAFE_INTEGER, safeNow + delay)
       deps.db.retryKnowledgeSkillChange(
         lease.skillId,
         lease.generation,
         lease.leaseToken,
         message,
-        now() + delay,
+        nextAttemptAt,
       )
     }
     return true
   }
 
   function wake() {
-    if (stopped || flight) return
+    if (stopped) return
+    wakeRequested = true
+    if (flight) return
     flight = (async () => {
-      while (await runOne()) {}
+      do {
+        wakeRequested = false
+        while (await runOne()) {}
+      } while (wakeRequested)
     })().finally(() => {
       flight = undefined
+      if (wakeRequested && !stopped) wake()
     })
   }
   async function stop() {

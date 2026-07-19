@@ -297,6 +297,25 @@ export class KnowledgeRetriever {
     return { status: "ready" } as const
   }
 
+  removeCard(cardId: string) {
+    const previous = this.sqlite
+      .prepare("SELECT rowid FROM knowledge_card_embedding_items WHERE card_id=?")
+      .get(cardId) as { rowid: number } | undefined
+    if (!previous) return false
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare("DELETE FROM knowledge_card_vectors WHERE rowid=?").run(previous.rowid)
+      this.sqlite
+        .prepare("DELETE FROM knowledge_card_embedding_items WHERE rowid=?")
+        .run(previous.rowid)
+      this.sqlite
+        .prepare(
+          "DELETE FROM knowledge_embedding_metadata WHERE source_type='card' AND source_id=?",
+        )
+        .run(cardId)
+    })()
+    return true
+  }
+
   indexSkill(version: SkillVersionForIndex, embedding: EmbeddingBatch) {
     const chunks = chunkKnowledgeSkill(version)
     if (chunks.length !== embedding.vectors.length)
@@ -383,6 +402,12 @@ export class KnowledgeRetriever {
     if (config.model !== model) return searchResult([], "stale", "model")
     if (config.dimensions !== vector.length) return searchResult([], "stale", "dimensions")
     this.cleanupStalePhysicalRows()
+    const hasCards = Boolean(
+      this.sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cards'").get(),
+    )
+    const activeCardClause = hasCards
+      ? "AND EXISTS (SELECT 1 FROM cards c WHERE c.id=i.card_id AND c.archived_at IS NULL)"
+      : ""
     const rows = this.sqlite
       .prepare(
         `SELECT i.card_id cardId,i.version_id versionId,i.domain,i.text,v.distance
@@ -391,7 +416,7 @@ export class KnowledgeRetriever {
          JOIN knowledge_embedding_metadata m
            ON m.source_type='card' AND m.source_id=i.card_id AND m.source_version_id=i.version_id
          WHERE v.embedding MATCH ? AND v.distance <= ? AND k = ?
-           AND m.stale=0 AND m.embedding_model=? AND m.dimensions=?
+           AND m.stale=0 AND m.embedding_model=? AND m.dimensions=? ${activeCardClause}
          ORDER BY v.distance ASC LIMIT ?`,
       )
       .all(

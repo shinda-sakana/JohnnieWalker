@@ -213,6 +213,154 @@ describe("card worker", () => {
     await worker.runOne()
     expect(db.listCards()).toEqual([])
     expect(db.listCardVersions(cardId)).toHaveLength(2)
+    expect(db.knowledgeRetriever.findSimilarCards([1, 0], { model: "test" })).toHaveLength(0)
+  })
+
+  it("retries a hallucinated revise/archive target outside supplied candidates", async () => {
+    const { db } = setup()
+    const worker = createCardWorker({
+      db,
+      model: {
+        reconcile: vi.fn(async () => ({
+          decisions: [
+            { operation: "archive" as const, cardId: "missing-card", reason: "hallucinated" },
+          ],
+        })),
+        embedMany: vi.fn(async (values: string[]) => values.map(() => [1, 0])),
+      },
+      embeddingModel: "test",
+      now: () => 500,
+    })
+    await worker.runOne()
+    expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({
+      status: "retry_wait",
+      lastError: "Card decision target was not supplied as a candidate",
+    })
+  })
+
+  it("merges candidates across every Skill chunk embedding", async () => {
+    const { db, skill } = setup()
+    const seedJob = db.createJob({
+      title: "Seed",
+      url: "https://seed.example",
+      content: "A sufficiently long readable seed page.",
+    })
+    const [seed] = db.completeJob(seedJob.id, [
+      { title: "Second chunk", summary: "Only second", keyPoints: ["Hit"], tags: [] },
+    ])
+    const seedVersion = db.listCardVersions(seed.id)[0]
+    db.knowledgeRetriever.indexCard(
+      { id: seed.id, versionId: seedVersion.id, domain: "seed.example", text: "Second chunk" },
+      { model: "test", vector: [0, 1] },
+    )
+    db.applyDomainSkillVersion({
+      domain: skill.domain,
+      slug: skill.slug,
+      name: skill.name,
+      summary: skill.summary,
+      files: { "SKILL.md": "First chunk\n\nSecond chunk" },
+      sourceUrl: "https://example.com/2",
+      changeSummary: "two chunks",
+    })
+    let prompt = ""
+    const worker = createCardWorker({
+      db,
+      model: {
+        reconcile: vi.fn(async value => {
+          prompt = value
+          return { decisions: [{ operation: "unchanged" as const, reason: "none" }] }
+        }),
+        embedMany: vi.fn(async (values: string[]) =>
+          values.map((_, index) => (index === 0 ? [1, 0] : [0, 1])),
+        ),
+      },
+      embeddingModel: "test",
+    })
+    await worker.runOne()
+    expect(prompt).toContain(seed.id)
+  })
+
+  it("rejects unsafe timing configuration", () => {
+    const { db } = setup()
+    const model = { reconcile: vi.fn(), embedMany: vi.fn() }
+    expect(() => createCardWorker({ db, model, embeddingModel: "test", leaseMs: 0 })).toThrow()
+    expect(() =>
+      createCardWorker({ db, model, embeddingModel: "test", retryBaseMs: 20, retryMaxMs: 10 }),
+    ).toThrow()
+    expect(() =>
+      createCardWorker({
+        db,
+        model,
+        embeddingModel: "test",
+        retryBaseMs: Number.POSITIVE_INFINITY,
+      }),
+    ).toThrow()
+  })
+
+  it("records a wake that arrives after an idle lease but before flight cleanup", async () => {
+    const db = createDatabase(":memory:")
+    databases.push(db)
+    const originalLease = db.leaseKnowledgeSkillChange.bind(db)
+    let worker: ReturnType<typeof createCardWorker>
+    let injected = false
+    db.leaseKnowledgeSkillChange = (now, leaseMs) => {
+      const result = originalLease(now, leaseMs)
+      if (!result && !injected) {
+        injected = true
+        queueMicrotask(() => {
+          db.applyDomainSkillVersion({
+            domain: "race.example",
+            slug: "race",
+            name: "Race",
+            summary: "Race",
+            files: { "SKILL.md": "# Race" },
+            sourceUrl: "https://race.example",
+            changeSummary: "race",
+          })
+          worker.wake()
+        })
+      }
+      return result
+    }
+    worker = createCardWorker({
+      db,
+      model: {
+        reconcile: vi.fn(async () => ({
+          decisions: [{ operation: "unchanged" as const, reason: "none" }],
+        })),
+        embedMany: vi.fn(async (values: string[]) => values.map(() => [1, 0])),
+      },
+      embeddingModel: "test",
+    })
+    worker.wake()
+    await new Promise(resolve => setImmediate(resolve))
+    await worker.stop()
+    expect(db.listKnowledgeSkillQueue()).toEqual([])
+  })
+
+  it("keeps high-attempt retry timestamps within safe integer bounds", async () => {
+    const { db } = setup()
+    let clock = 1_000
+    const worker = createCardWorker({
+      db,
+      model: {
+        reconcile: vi.fn(async () => {
+          throw new Error("still down")
+        }),
+        embedMany: vi.fn(async (values: string[]) => values.map(() => [1, 0])),
+      },
+      embeddingModel: "test",
+      now: () => clock,
+      retryBaseMs: 1,
+      retryMaxMs: 2_147_483_647,
+    })
+    for (let attempt = 0; attempt < 40; attempt++) {
+      await worker.runOne()
+      const task = db.listKnowledgeSkillQueue()[0]
+      expect(Number.isSafeInteger(task.nextAttemptAt)).toBe(true)
+      clock = task.nextAttemptAt!
+    }
+    expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({ attempts: 40 })
   })
 
   it("deleting one Skill keeps a card that still has another persisted Skill source", async () => {

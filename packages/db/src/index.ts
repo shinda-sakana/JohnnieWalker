@@ -49,12 +49,13 @@ export type CardWorkerMutation =
   | {
       operation: "revise"
       cardId: string
+      expectedVersionId: string
       card: CardDraft
       changeReason: string
       sources: Array<{ skillId: string; skillVersionId: string }>
       embedding: { model: string; vector: number[] }
     }
-  | { operation: "archive"; cardId: string }
+  | { operation: "archive"; cardId: string; expectedVersionId: string }
 type FeedbackEvent = {
   id: number
   cardTitle: string
@@ -230,6 +231,7 @@ export class DistillDatabase {
     `)
     this.ensureColumn("knowledge_skill_queue", "lease_token", "TEXT")
     this.ensureColumn("knowledge_skill_queue", "lease_generation", "INTEGER")
+    this.migrateNullableCardJobId()
     this.migrateLegacyCardVersions()
     this.knowledgeRetriever = new KnowledgeRetriever(this.sqlite)
   }
@@ -238,6 +240,33 @@ export class DistillDatabase {
     const columns = this.sqlite.pragma(`table_info(${table})`) as Array<{ name: string }>
     if (!columns.some(item => item.name === column))
       this.sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  }
+
+  private migrateNullableCardJobId() {
+    const job = (
+      this.sqlite.pragma("table_info(cards)") as Array<{ name: string; notnull: number }>
+    ).find(column => column.name === "job_id")
+    if (!job?.notnull) return
+    this.sqlite.pragma("foreign_keys = OFF")
+    try {
+      this.sqlite.transaction(() => {
+        this.sqlite.exec(`
+          CREATE TABLE cards_nullable_job (
+            id TEXT PRIMARY KEY, job_id TEXT REFERENCES jobs(id), title TEXT NOT NULL,
+            summary TEXT NOT NULL, key_points TEXT NOT NULL, tags TEXT NOT NULL,
+            source_context TEXT, favorite INTEGER NOT NULL DEFAULT 0, preference TEXT,
+            created_at INTEGER NOT NULL, current_version_id TEXT, archived_at INTEGER
+          );
+          INSERT INTO cards_nullable_job SELECT id,job_id,title,summary,key_points,tags,source_context,favorite,preference,created_at,current_version_id,archived_at FROM cards;
+          DROP TABLE cards;
+          ALTER TABLE cards_nullable_job RENAME TO cards;
+        `)
+      })()
+    } finally {
+      this.sqlite.pragma("foreign_keys = ON")
+    }
+    const violation = this.sqlite.pragma("foreign_key_check") as unknown[]
+    if (violation.length) throw new Error("Card job migration violated foreign keys")
   }
 
   private migrateLegacyCardVersions() {
@@ -575,21 +604,15 @@ export class DistillDatabase {
         this.completeKnowledgeSkillChange(lease.skillId, lease.generation, lease.leaseToken)
         return false
       }
-      this.sqlite
-        .prepare(
-          "INSERT OR IGNORE INTO pages (id,title,url,content,created_at) VALUES ('card-worker-page','Card worker','https://local.invalid/card-worker','Persisted Knowledge Skill card reconciliation.',0)",
-        )
-        .run()
-      this.sqlite
-        .prepare(
-          "INSERT OR IGNORE INTO jobs (id,page_id,status,created_at,completed_at) VALUES ('card-worker-job','card-worker-page','succeeded',0,0)",
-        )
-        .run()
       for (const mutation of mutations) {
         if (mutation.operation === "archive") {
-          this.sqlite
-            .prepare("UPDATE cards SET archived_at=? WHERE id=?")
-            .run(Date.now(), mutation.cardId)
+          const result = this.sqlite
+            .prepare(
+              "UPDATE cards SET archived_at=? WHERE id=? AND current_version_id=? AND archived_at IS NULL",
+            )
+            .run(Date.now(), mutation.cardId, mutation.expectedVersionId)
+          if (result.changes !== 1) throw new Error("Card worker archive target is missing")
+          this.knowledgeRetriever.removeCard(mutation.cardId)
           continue
         }
         const cardId = mutation.operation === "create" ? randomUUID() : mutation.cardId
@@ -597,6 +620,11 @@ export class DistillDatabase {
           .prepare("SELECT current_version_id FROM cards WHERE id=?")
           .get(cardId) as { current_version_id: string } | undefined
         if (mutation.operation === "revise" && !current) throw new Error("Card not found")
+        if (
+          mutation.operation === "revise" &&
+          current?.current_version_id !== mutation.expectedVersionId
+        )
+          throw new Error("Card worker revise target version changed")
         const versionId = randomUUID(),
           now = Date.now()
         if (mutation.operation === "create")
@@ -606,7 +634,7 @@ export class DistillDatabase {
             )
             .run(
               cardId,
-              "card-worker-job",
+              null,
               mutation.card.title,
               mutation.card.summary,
               JSON.stringify(mutation.card.keyPoints),
@@ -629,10 +657,14 @@ export class DistillDatabase {
             mutation.changeReason,
             now,
           )
-        if (mutation.operation === "revise")
-          this.sqlite
-            .prepare("UPDATE cards SET current_version_id=?,archived_at=NULL WHERE id=?")
-            .run(versionId, cardId)
+        if (mutation.operation === "revise") {
+          const result = this.sqlite
+            .prepare(
+              "UPDATE cards SET current_version_id=?,archived_at=NULL WHERE id=? AND current_version_id=?",
+            )
+            .run(versionId, cardId, mutation.expectedVersionId)
+          if (result.changes !== 1) throw new Error("Card worker revise target is missing")
+        }
         const insertSource = this.sqlite.prepare(
           "INSERT INTO knowledge_card_skill_sources VALUES (?,?,?)",
         )
@@ -686,10 +718,12 @@ export class DistillDatabase {
         const support = this.sqlite
           .prepare("SELECT 1 FROM knowledge_card_skill_sources WHERE card_version_id=? LIMIT 1")
           .get(card.versionId)
-        if (!support)
+        if (!support) {
           this.sqlite
             .prepare("UPDATE cards SET archived_at=? WHERE id=?")
             .run(Date.now(), card.cardId)
+          this.knowledgeRetriever.removeCard(card.cardId)
+        }
       }
       this.knowledgeRetriever.removeSkill(lease.skillId)
       if (!this.completeKnowledgeSkillChange(lease.skillId, lease.generation, lease.leaseToken))

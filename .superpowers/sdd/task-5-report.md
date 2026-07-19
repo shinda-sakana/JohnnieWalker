@@ -43,3 +43,14 @@ Delete processing removes only the deleted Skill's current-card provenance and a
 ## Commit
 
 Task 5 commit: `feat: reconcile cards from queued skills` (the commit containing this report).
+
+## Dual-review follow-up
+
+- Archive and delete-without-support now remove card vec mapping/vector/metadata in the same transaction; retrieval also excludes archived rows defensively.
+- `wake()` records dirty wakeups while a consumer exists and performs another drain across the idle/finally race window.
+- Revise/archive targets must be supplied candidates, and DB writes compare the candidate's expected current version.
+- Migrates legacy `cards.job_id NOT NULL` files idempotently to nullable job provenance. Worker cards use `NULL`; no internal page/job is fabricated. A real file reopen test preserves legacy card, feedback, version migration, page, and job rows.
+- Every Skill chunk vector is queried; candidates are deduplicated by card ID using minimum distance, globally sorted, and globally limited by top-K.
+- Lease/retry durations are validated as finite positive safe bounded integers; exponential delay and retry timestamp arithmetic are clamped without a retry ceiling.
+
+Follow-up RED evidence included the idle/finally wake race leaving a pending row before dirty-wake handling. New focused tests cover archived retrieval exclusion, hallucinated targets, second-chunk-only similarity, legacy file migration, invalid timing configuration, and 40 accumulated attempts.

@@ -28,6 +28,46 @@ describe("DistillDatabase", () => {
     expect(db.getFeedbackSince(0).map(item => item.signal)).toEqual(["like", "dislike", "favorite"])
   })
 
+  it("reopens a legacy file with nullable card jobs without losing provenance", () => {
+    db.close()
+    const path = join(tmpdir(), `browser-distill-card-migration-${randomUUID()}.sqlite`)
+    const legacy = new Database(path)
+    legacy.pragma("foreign_keys = ON")
+    legacy.exec(`
+      CREATE TABLE pages (id TEXT PRIMARY KEY,title TEXT NOT NULL,url TEXT NOT NULL,content TEXT NOT NULL,description TEXT,created_at INTEGER NOT NULL);
+      CREATE TABLE jobs (id TEXT PRIMARY KEY,page_id TEXT NOT NULL REFERENCES pages(id),status TEXT NOT NULL,error TEXT,created_at INTEGER NOT NULL,completed_at INTEGER);
+      CREATE TABLE cards (id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id),title TEXT NOT NULL,summary TEXT NOT NULL,key_points TEXT NOT NULL,tags TEXT NOT NULL,source_context TEXT,favorite INTEGER NOT NULL DEFAULT 0,preference TEXT,created_at INTEGER NOT NULL,current_version_id TEXT,archived_at INTEGER);
+      CREATE TABLE feedback_events (id INTEGER PRIMARY KEY AUTOINCREMENT,card_id TEXT NOT NULL REFERENCES cards(id),card_title TEXT NOT NULL,signal TEXT NOT NULL,created_at INTEGER NOT NULL);
+      CREATE TABLE knowledge_card_versions (id TEXT PRIMARY KEY,card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,parent_version_id TEXT REFERENCES knowledge_card_versions(id),title TEXT NOT NULL,summary TEXT NOT NULL,key_points TEXT NOT NULL,tags TEXT NOT NULL,source_context TEXT,change_reason TEXT NOT NULL,created_at INTEGER NOT NULL);
+      INSERT INTO pages VALUES ('p','Page','https://example.com','body',NULL,1);
+      INSERT INTO jobs VALUES ('j','p','succeeded',NULL,1,2);
+      INSERT INTO cards VALUES ('c','j','Card','Summary','["Point"]','[]',NULL,1,'like',1,'v',NULL);
+      INSERT INTO knowledge_card_versions VALUES ('v','c',NULL,'Card','Summary','["Point"]','[]',NULL,'legacy',1);
+      INSERT INTO feedback_events(card_id,card_title,signal,created_at) VALUES ('c','Card','like',2);
+    `)
+    legacy.close()
+    db = createDatabase(path)
+    const raw = new Database(path, { readonly: true })
+    expect(
+      (raw.pragma("table_info(cards)") as Array<{ name: string; notnull: number }>).find(
+        column => column.name === "job_id",
+      )?.notnull,
+    ).toBe(0)
+    expect((raw.prepare("SELECT count(*) count FROM pages").get() as { count: number }).count).toBe(
+      1,
+    )
+    expect((raw.prepare("SELECT count(*) count FROM jobs").get() as { count: number }).count).toBe(
+      1,
+    )
+    raw.close()
+    expect(db.listCards()).toMatchObject([{ id: "c", favorite: true, preference: "like" }])
+    expect(db.getFeedbackSince(0)).toHaveLength(1)
+    expect(db.listCardVersions("c")).toMatchObject([{ id: "v", changeReason: "legacy" }])
+    db.close()
+    unlinkSync(path)
+    db = createDatabase(":memory:")
+  })
+
   it("does not overwrite a succeeded job when a late failure is reported", () => {
     const job = db.createJob({
       title: "Page",
