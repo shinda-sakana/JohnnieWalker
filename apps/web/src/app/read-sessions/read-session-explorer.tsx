@@ -4,8 +4,11 @@ import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { mergeSessionSnapshot, shouldFollowTimeline } from "./live-session"
 import {
+  buildErrorReport,
   buildTimeline,
+  errorLogId,
   filterTimeline,
+  summarizeTimelineEntry,
   type TimelineEvent,
   type TimelineFilter,
   type TimelineMessage,
@@ -49,16 +52,48 @@ const timelineFilters: Array<[TimelineFilter, string]> = [
   ["document", "文档返回"],
   ["error", "错误"],
 ]
-
-function formatPayload(value: unknown) {
-  if (typeof value === "string") return value
-  return JSON.stringify(value, null, 2)
-}
+const categoryLabels = {
+  model: "MODEL",
+  access: "CALL",
+  document: "RESULT",
+  error: "ERROR",
+} as const
 
 function duration(session: Session) {
   const end = session.completedAt ?? session.updatedAt
-  const milliseconds = Math.max(0, end - session.createdAt)
-  return milliseconds < 1_000 ? `${milliseconds} ms` : `${(milliseconds / 1_000).toFixed(1)} s`
+  const ms = Math.max(0, end - session.createdAt)
+  return ms < 1_000 ? `${ms} ms` : `${(ms / 1_000).toFixed(1)} s`
+}
+
+function JsonCode({ value }: { value: unknown }) {
+  const json = typeof value === "string" ? value : JSON.stringify(value, null, 2)
+  const parts = json.split(
+    /("(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/gi,
+  )
+  return (
+    <pre className="raw-code">
+      <code>
+        {parts.map((part, index) => {
+          const className = /^".*"$/.test(part)
+            ? parts[index + 1]?.trimStart().startsWith(":")
+              ? "json-key"
+              : "json-string"
+            : /^(true|false)$/i.test(part)
+              ? "json-boolean"
+              : /^null$/i.test(part)
+                ? "json-null"
+                : /^-?\d/.test(part)
+                  ? "json-number"
+                  : ""
+          return (
+            <span className={className} key={index}>
+              {part}
+            </span>
+          )
+        })}
+      </code>
+    </pre>
+  )
 }
 
 export function ReadSessionExplorer({ initialSessions }: { initialSessions: Session[] }) {
@@ -68,6 +103,7 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
   const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>("all")
   const [statusFilter, setStatusFilter] = useState("all")
   const [domainFilter, setDomainFilter] = useState("all")
+  const [recordView, setRecordView] = useState<"simple" | "raw">("simple")
   const [resultTab, setResultTab] = useState<"evidence" | "cards" | "skills">("evidence")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -75,6 +111,7 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
     "connecting",
   )
   const [newRecords, setNewRecords] = useState(0)
+  const [copiedLogId, setCopiedLogId] = useState("")
   const timelineRef = useRef<HTMLDivElement>(null)
   const timelineEndRef = useRef<HTMLDivElement>(null)
   const previousTimelineLength = useRef(0)
@@ -132,7 +169,6 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
     source.addEventListener("complete", () => {
       setConnection("complete")
       if (fallback) clearInterval(fallback)
-      fallback = undefined
       source.close()
     })
     source.onerror = () => {
@@ -183,22 +219,52 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
   return (
     <div className="distill-console">
       <aside className="session-sidebar">
-        <div className="session-filters">
-          <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
-            <option value="all">全部状态</option>
-            <option value="reading">读取中</option>
-            <option value="distilling">蒸馏中</option>
-            <option value="succeeded">已完成</option>
-            <option value="failed">失败</option>
-          </select>
-          <select value={domainFilter} onChange={event => setDomainFilter(event.target.value)}>
-            <option value="all">全部域名</option>
-            {domains.map(domain => (
-              <option key={domain}>{domain}</option>
-            ))}
-          </select>
+        <div className="sidebar-heading">
+          <span>会话</span>
+          <strong>{visibleSessions.length}</strong>
         </div>
-        <div className="session-count">{visibleSessions.length} 个会话</div>
+        <div className="session-filter-group">
+          <span>状态</span>
+          <div>
+            {[
+              ["all", "全部"],
+              ["reading", "读取"],
+              ["distilling", "蒸馏"],
+              ["succeeded", "完成"],
+              ["failed", "失败"],
+            ].map(([value, label]) => (
+              <button
+                className={statusFilter === value ? "active" : ""}
+                onClick={() => setStatusFilter(value)}
+                key={value}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {domains.length > 1 && (
+          <div className="session-filter-group domain-filter">
+            <span>域名</span>
+            <div>
+              <button
+                className={domainFilter === "all" ? "active" : ""}
+                onClick={() => setDomainFilter("all")}
+              >
+                全部
+              </button>
+              {domains.map(domain => (
+                <button
+                  className={domainFilter === domain ? "active" : ""}
+                  onClick={() => setDomainFilter(domain)}
+                  key={domain}
+                >
+                  {domain}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="session-list">
           {visibleSessions.length === 0 && <p className="muted">没有匹配的会话。</p>}
           {visibleSessions.map(item => (
@@ -226,7 +292,7 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
           <div className="empty-state">选择一个会话查看完整蒸馏过程。</div>
         ) : (
           <>
-            <div className="session-summary panel">
+            <section className="session-summary">
               <div className="session-summary-title">
                 <div>
                   <div className="session-kicker">
@@ -240,7 +306,7 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                             ? "已结束"
                             : "连接中"}
                     </span>
-                    {session.status} · {session.phase}
+                    <span>{session.phase}</span>
                   </div>
                   <h2>{detail?.snapshot?.title ?? session.snapshot?.title ?? "蒸馏会话"}</h2>
                   {(detail?.snapshot?.url ?? session.snapshot?.url) && (
@@ -259,7 +325,7 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
               </div>
               <div className="session-metrics">
                 <span>
-                  <small>模型/工具轮次</small>
+                  <small>工具调用</small>
                   <b>{session.toolCalls}</b>
                 </span>
                 <span>
@@ -283,14 +349,31 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
               )}
               {error && <p className="error">{error}</p>}
               {session.error && <p className="error">{session.error}</p>}
-            </div>
+            </section>
 
-            <div className="timeline-toolbar">
-              <div>
-                <h2>Agent 运行时间线</h2>
-                <p className="muted">模型如何选择区域、访问哪些节点，以及网页返回了什么。</p>
-              </div>
-              <div className="filter-pills">
+            <section className="timeline-section">
+              <header className="timeline-toolbar">
+                <div>
+                  <span className="eyebrow">Agent trace</span>
+                  <h2>文档访问与模型对话</h2>
+                  <p>按调用语义查看 Agent 如何探索页面、读取节点并整理返回结果。</p>
+                </div>
+                <div className="trace-view-switch">
+                  <button
+                    className={recordView === "simple" ? "active" : ""}
+                    onClick={() => setRecordView("simple")}
+                  >
+                    Simple
+                  </button>
+                  <button
+                    className={recordView === "raw" ? "active" : ""}
+                    onClick={() => setRecordView("raw")}
+                  >
+                    Raw
+                  </button>
+                </div>
+              </header>
+              <div className="trace-filters">
                 {timelineFilters.map(([value, label]) => (
                   <button
                     key={value}
@@ -301,66 +384,104 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                   </button>
                 ))}
               </div>
-            </div>
-            <div
-              className="agent-timeline"
-              ref={timelineRef}
-              onScroll={() => {
-                if (timelineRef.current && shouldFollowTimeline(timelineRef.current))
-                  setNewRecords(0)
-              }}
-            >
-              {newRecords > 0 && (
-                <button
-                  className="new-records"
-                  onClick={() => {
-                    timelineEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+              <div
+                className="agent-timeline"
+                ref={timelineRef}
+                onScroll={() => {
+                  if (timelineRef.current && shouldFollowTimeline(timelineRef.current))
                     setNewRecords(0)
-                  }}
-                >
-                  {newRecords} 条新记录
-                </button>
-              )}
-              {timeline.length === 0 && (
-                <div className="empty-state">
-                  该筛选下暂无记录。历史会话可能只包含文档访问事件。
-                </div>
-              )}
-              {timeline.map(entry => {
-                const text = formatPayload(entry.content)
-                const long = text.length > 4_000
-                return (
-                  <article className={`timeline-entry ${entry.category}`} key={entry.key}>
-                    <span className="timeline-node" />
-                    <div className="timeline-card">
-                      <div className="timeline-card-head">
-                        <div>
+                }}
+              >
+                {newRecords > 0 && (
+                  <button
+                    className="new-records"
+                    onClick={() => {
+                      timelineEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+                      setNewRecords(0)
+                    }}
+                  >
+                    {newRecords} 条新记录
+                  </button>
+                )}
+                {timeline.length === 0 && (
+                  <div className="empty-state">当前筛选下没有访问记录。</div>
+                )}
+                {timeline.map(entry => {
+                  const summary = summarizeTimelineEntry(entry)
+                  const logId = entry.category === "error" ? errorLogId(entry, session.id) : ""
+                  return (
+                    <details
+                      className={`trace-entry ${entry.category}`}
+                      key={entry.key}
+                      open={entry.category === "error"}
+                    >
+                      <summary>
+                        <span className="trace-chevron" aria-hidden="true" />
+                        <span className="trace-type">{categoryLabels[entry.category]}</span>
+                        <span className="trace-title">
                           <strong>{entry.title}</strong>
-                          {entry.subtitle && <small>{entry.subtitle}</small>}
-                        </div>
-                        <div>
-                          <time>{new Date(entry.createdAt).toLocaleTimeString()}</time>
-                          {entry.characters !== undefined && (
-                            <span>{entry.characters.toLocaleString()} 字符</span>
-                          )}
-                        </div>
+                          <small>{entry.toolName ?? entry.subtitle ?? summary[0]?.[1]}</small>
+                          {logId && <small className="trace-log-id">{logId}</small>}
+                        </span>
+                        <span className="trace-meta">
+                          {entry.characters !== undefined &&
+                            `${entry.characters.toLocaleString()} 字符 · `}
+                          {new Date(entry.createdAt).toLocaleTimeString()}
+                        </span>
+                      </summary>
+                      <div className="trace-detail">
+                        {entry.category === "error" && (
+                          <div className="error-log-actions">
+                            <span>
+                              <small>Log ID</small>
+                              <code>{logId}</code>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(
+                                    buildErrorReport(entry, session.id, session.phase),
+                                  )
+                                  setCopiedLogId(logId)
+                                  window.setTimeout(() => setCopiedLogId(""), 1_600)
+                                } catch {
+                                  setError("复制失败，请检查浏览器剪贴板权限。")
+                                }
+                              }}
+                            >
+                              {copiedLogId === logId ? "已复制" : "复制错误信息"}
+                            </button>
+                          </div>
+                        )}
+                        {recordView === "raw" ? (
+                          <JsonCode value={entry.content} />
+                        ) : (
+                          <dl className="simple-fields">
+                            {summary.length ? (
+                              summary.map(([label, value], index) => (
+                                <div key={`${label}-${index}`}>
+                                  <dt>{label}</dt>
+                                  <dd>{value}</dd>
+                                </div>
+                              ))
+                            ) : (
+                              <div>
+                                <dt>状态</dt>
+                                <dd>该记录没有额外内容。</dd>
+                              </div>
+                            )}
+                          </dl>
+                        )}
                       </div>
-                      {long ? (
-                        <details>
-                          <summary>展开完整返回（{text.length.toLocaleString()} 字符）</summary>
-                          <pre>{text}</pre>
-                        </details>
-                      ) : (
-                        <pre>{text}</pre>
-                      )}
-                    </div>
-                  </article>
-                )
-              })}
-              <div ref={timelineEndRef} />
-            </div>
+                    </details>
+                  )
+                })}
+                <div ref={timelineEndRef} />
+              </div>
+            </section>
 
-            <section className="session-results panel">
+            <section className="session-results">
               <div className="result-heading">
                 <div>
                   <span className="eyebrow">Distilled output</span>
@@ -405,7 +526,6 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                 <div className="output-grid">
                   {result?.cards?.map((card: any) => (
                     <article className="output-card" key={card.id ?? card.title}>
-                      <span className="output-icon">◇</span>
                       <h3>{card.title}</h3>
                       <p>{card.summary}</p>
                       <ul>
@@ -429,7 +549,6 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                 <div className="output-grid">
                   {result?.domainSkillChanges?.map((skill: any) => (
                     <article className="output-card skill-output" key={skill.skillId}>
-                      <span className="output-icon">S</span>
                       <h3>{skill.name}</h3>
                       <p>{skill.changeSummary}</p>
                       <code>{skill.slug}</code>

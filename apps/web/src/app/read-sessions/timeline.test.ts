@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildTimeline, filterTimeline } from "./timeline"
+import { buildErrorReport, buildTimeline, filterTimeline, summarizeTimelineEntry } from "./timeline"
 
 describe("distill session timeline", () => {
   const messages = [
@@ -61,5 +61,31 @@ describe("distill session timeline", () => {
     expect(filterTimeline(historical, "document")).toHaveLength(1)
     expect(filterTimeline(historical, "model")).toHaveLength(0)
     expect(filterTimeline(buildTimeline(messages as any, []), "access")).toHaveLength(1)
+  })
+
+  it("extracts focused simple-view fields for document access and results", () => {
+    const entries = buildTimeline(messages as any, events)
+    expect(summarizeTimelineEntry(entries[1])).toEqual([
+      ["函数", "read_content"],
+      ["节点", "n1"],
+    ])
+    expect(summarizeTimelineEntry(entries[2])).toEqual([
+      ["函数", "read_content"],
+      ["节点", "n1"],
+      ["返回", "Evidence"],
+    ])
+  })
+
+  it("builds a copyable error report with a stable log id", () => {
+    const error = buildTimeline(
+      [{ ...messages[0], id: 9, kind: "error", content: { message: "model unavailable" } }] as any,
+      [],
+    )[0]
+    expect(buildErrorReport(error, "session-abcdef", "Reading failed")).toContain(
+      "Log ID: LOG-SESSIONA-MESSAGE9",
+    )
+    expect(buildErrorReport(error, "session-abcdef", "Reading failed")).toContain(
+      "Error: model unavailable",
+    )
   })
 })

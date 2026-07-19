@@ -42,8 +42,9 @@ export default function Popup() {
           })
           .catch(() => {})
       } catch (snapshotError) {
-        if (!(snapshotError instanceof Error) || !snapshotError.message.includes("404"))
+        if (!(snapshotError instanceof Error) || !snapshotError.message.includes("404")) {
           throw snapshotError
+        }
         const page = await extractCurrentPage()
         const result = await api.distill({ ...page, distillRequirement: requirement })
         setCards(result.cards)
@@ -56,31 +57,39 @@ export default function Popup() {
     }
   }
 
-  async function feedback(card: KnowledgeCard, patch: any) {
+  async function feedback(card: KnowledgeCard, patch: Record<string, unknown>) {
     if (!card.id) return
     const updated = (await api.feedback(card.id, patch)).card
     setCards(current => current.map(item => (item.id === updated.id ? updated : item)))
   }
 
   return (
-    <main>
-      <div className="top">
-        <div>
-          <b>Browser Distill</b>
-          <small className={online ? "ok" : "bad"}>
-            ● {online ? "本地服务在线" : "服务未连接"}
-          </small>
+    <main className="popup-shell">
+      <header className="popup-header">
+        <div className="identity">
+          <span className="brand-mark" aria-hidden="true">
+            B
+          </span>
+          <div>
+            <b>Browser Distill</b>
+            <span className={`service-state ${online ? "ok" : "bad"}`}>
+              <i aria-hidden="true" />
+              {online ? "本地服务在线" : "服务未连接"}
+            </span>
+          </div>
         </div>
         <button
-          className="link"
+          className="text-button"
           onClick={() => chrome.tabs.create({ url: "http://127.0.0.1:3000/knowledge-skills" })}
         >
-          管理台 →
+          管理后台
         </button>
-      </div>
-      <section className="hero">
-        <h1>网页蒸馏</h1>
-        <p>从当前页面逐步探索并萃取高信号知识。</p>
+      </header>
+
+      <section className="distill-form">
+        <span className="eyebrow">Current page</span>
+        <h1>蒸馏此页面</h1>
+        <p>探索当前可见内容，并将高信号知识更新到该域名的 Skills。</p>
         <label className="requirement-field">
           <span>
             蒸馏要求 <small>可选</small>
@@ -99,14 +108,20 @@ export default function Popup() {
           <button className="primary" disabled={busy || !online} onClick={distill}>
             {busy ? "正在创建快照…" : "开始蒸馏"}
           </button>
-          <button className="panel-button" onClick={openPanel}>
+          <button className="secondary" onClick={openPanel}>
             打开知识侧边栏
           </button>
         </div>
-        {error && <p className="error">{error}</p>}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
       </section>
+
+      {cards.length > 0 && <div className="result-heading">本次知识卡片</div>}
       {cards.map(card => (
-        <article key={card.id}>
+        <article className="knowledge-card" key={card.id}>
           <h2>{card.title}</h2>
           <p>{card.summary}</p>
           <ul>
@@ -114,7 +129,7 @@ export default function Popup() {
               <li key={point}>{point}</li>
             ))}
           </ul>
-          <div>
+          <div className="tags">
             {card.tags.map(tag => (
               <span key={tag}>#{tag}</span>
             ))}
@@ -122,25 +137,28 @@ export default function Popup() {
           <footer>
             <button
               className={card.favorite ? "active" : ""}
+              aria-label={card.favorite ? "取消收藏" : "收藏"}
               onClick={() => feedback(card, { favorite: !card.favorite })}
             >
-              ☆ 收藏
+              收藏
             </button>
             <button
               className={card.preference === "like" ? "active" : ""}
+              aria-label="喜欢"
               onClick={() =>
                 feedback(card, { preference: card.preference === "like" ? null : "like" })
               }
             >
-              👍
+              有帮助
             </button>
             <button
               className={card.preference === "dislike" ? "active" : ""}
+              aria-label="不喜欢"
               onClick={() =>
                 feedback(card, { preference: card.preference === "dislike" ? null : "dislike" })
               }
             >
-              👎
+              需改进
             </button>
           </footer>
         </article>

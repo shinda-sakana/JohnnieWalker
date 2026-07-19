@@ -1,6 +1,8 @@
 import { runtime } from "@/server/runtime"
 import { KnowledgeSkillExplorer } from "./preview"
+
 export const dynamic = "force-dynamic"
+
 export default function KnowledgeSkillsPage() {
   const skills = runtime()
     .db.listDomainSkills()
@@ -11,19 +13,26 @@ export default function KnowledgeSkillsPage() {
       name: skill.name,
       summary: skill.summary,
       currentVersionId: skill.currentVersionId,
-      versions: skill.versions.map(v => ({
-        id: v.id,
-        parentVersionId: v.parentVersionId,
-        sourceUrl: v.sourceUrl,
-        changeSummary: v.changeSummary,
-        createdAt: v.createdAt,
+      versions: skill.versions.map(version => ({
+        id: version.id,
+        parentVersionId: version.parentVersionId,
+        sourceUrl: version.sourceUrl,
+        changeSummary: version.changeSummary,
+        createdAt: version.createdAt,
       })),
     }))
+
   return (
-    <>
-      <h1>萃取知识 Skills</h1>
-      <p className="muted">按域名浏览完整 Markdown、渐进 references、版本与变化。</p>
+    <section className="page-stack skills-page">
+      <header className="page-heading">
+        <div>
+          <span className="eyebrow">Distilled packages</span>
+          <h1>萃取知识 Skills</h1>
+          <p>按域名管理完整 Markdown、渐进式 references、版本历史与内容变化。</p>
+        </div>
+        <span className="page-count">{skills.length} 个 Skills</span>
+      </header>
       <KnowledgeSkillExplorer initialSkills={skills} />
-    </>
+    </section>
   )
 }

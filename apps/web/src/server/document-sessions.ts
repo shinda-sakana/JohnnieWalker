@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import type { DistillDatabase } from "@browser-distill/db"
 import {
   buildSnapshot,
@@ -132,11 +133,12 @@ export function createDocumentSessionService(
     } catch (error) {
       const current = db.getDocumentReadSession(sessionId)
       const message = error instanceof Error ? error.message : "Unknown document session error"
+      const logId = `LOG-${randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase()}`
       persistMessage(sessionId, {
         stepIndex: Number.MAX_SAFE_INTEGER,
         role: "assistant",
         kind: "error",
-        content: { message },
+        content: { message, logId },
       })
       db.updateDocumentReadSession(sessionId, {
         status: "failed",

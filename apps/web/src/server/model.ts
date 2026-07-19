@@ -6,6 +6,7 @@ import {
   reviewResultSchema,
 } from "@browser-distill/shared"
 import type { ModelGateway } from "./services"
+import { readModelConfig } from "./model-config"
 
 function normalizeSlug(value: string, index: number) {
   const slug = value
@@ -48,21 +49,25 @@ function normalizeDistillOutput(value: unknown) {
   }
 }
 
-export function createDeepSeekModel(apiKey = process.env.DEEPSEEK_API_KEY) {
-  if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured")
+export function createDeepSeekModel(apiKey?: string) {
+  const config = readModelConfig()
+  const resolvedKey = apiKey ?? config.apiKey
+  if (!resolvedKey) throw new Error("DEEPSEEK_API_KEY is not configured")
   const provider = createOpenAI({
-    apiKey,
-    baseURL: process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com",
+    apiKey: resolvedKey,
+    baseURL: config.baseURL,
   })
-  return provider.chat(process.env.DEEPSEEK_MODEL ?? "deepseek-chat")
+  return provider.chat(config.model)
 }
 
-export function createDeepSeekGateway(apiKey = process.env.DEEPSEEK_API_KEY): ModelGateway {
+export function createDeepSeekGateway(apiKey?: string): ModelGateway {
+  const config = readModelConfig()
+  const resolvedKey = apiKey ?? config.apiKey
   const requireKey = () => {
-    if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured")
+    if (!resolvedKey) throw new Error("DEEPSEEK_API_KEY is not configured")
   }
-  const model = apiKey
-    ? createDeepSeekModel(apiKey)
+  const model = resolvedKey
+    ? createDeepSeekModel(resolvedKey)
     : createOpenAI({ apiKey: "missing" }).chat("deepseek-chat")
   const generateJson = async <T>(prompt: string, parse: (value: unknown) => T): Promise<T> => {
     let retryFeedback = ""

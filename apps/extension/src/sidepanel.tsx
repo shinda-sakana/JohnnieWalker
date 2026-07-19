@@ -84,31 +84,43 @@ export default function SidePanel() {
 
   const skill = skills.find(item => item.id === selected)
   const status = session ? sessionStatusView(session) : undefined
+
   return (
-    <main>
-      <header>
+    <main className="sidepanel-shell">
+      <header className="panel-header">
         <div>
-          <small>{domain || "当前标签页"}</small>
+          <span className="eyebrow">{domain || "当前标签页"}</span>
           <h1>萃取知识</h1>
         </div>
-        <button onClick={() => refresh()}>刷新</button>
+        <button className="icon-button" onClick={() => refresh()} aria-label="刷新当前域名">
+          刷新
+        </button>
       </header>
+
       {status && (
-        <section className={`session-status ${session?.status ?? ""}`}>
-          <strong>{status.label}</strong>
+        <section className={`session-status ${session?.status ?? ""}`} aria-live="polite">
+          <span className="status-line">
+            <i aria-hidden="true" />
+            <strong>{status.label}</strong>
+          </span>
           <span>{status.detail}</span>
         </section>
       )}
+
       {skills.length > 1 && (
-        <select value={selected} onChange={event => setSelected(event.target.value)}>
-          {skills.map(item => (
-            <option value={item.id} key={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
+        <label className="skill-select">
+          <span>当前 Skill</span>
+          <select value={selected} onChange={event => setSelected(event.target.value)}>
+            {skills.map(item => (
+              <option value={item.id} key={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
-      <nav>
+
+      <nav className="view-tabs" aria-label="知识查看方式">
         <button className={mode === "diff" ? "active" : ""} onClick={() => setMode("diff")}>
           本次变化
         </button>
@@ -116,16 +128,36 @@ export default function SidePanel() {
           当前文档
         </button>
       </nav>
-      {loading && <p className="empty">加载中…</p>}
-      {error && <p className="error">{error}</p>}
-      {!loading && !skill && !session && (
-        <p className="empty">这个域名还没有知识 Skill。点击扩展中的“开始蒸馏”创建第一份文档。</p>
+
+      {loading && (
+        <div className="skeleton" aria-label="加载中">
+          <i />
+          <i />
+          <i />
+        </div>
       )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {!loading && !skill && !session && (
+        <div className="empty">
+          <strong>这个域名还没有知识 Skill</strong>
+          <p>点击扩展弹窗中的“开始蒸馏”，创建第一份可持续迭代的知识文档。</p>
+        </div>
+      )}
+
       {skill && (
-        <section>
-          <div className="title">
-            <h2>{skill.name}</h2>
-            <p>{skill.summary}</p>
+        <section className="skill-view">
+          <div className="skill-title">
+            <span className="document-mark" aria-hidden="true">
+              S
+            </span>
+            <div>
+              <h2>{skill.name}</h2>
+              <p>{skill.summary}</p>
+            </div>
           </div>
           {mode === "document" ? (
             <pre className="markdown-text">{skill.expandedMarkdown}</pre>

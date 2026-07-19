@@ -1,14 +1,36 @@
+import { z } from "zod"
 import { settingsSchema } from "@browser-distill/shared"
-import { runtime } from "@/server/runtime"
+import { publicModelConfig, writeModelConfig } from "@/server/model-config"
+import { resetRuntime, runtime } from "@/server/runtime"
 import { failure, json, OPTIONS } from "../_response"
+
 export { OPTIONS }
+
+const updateSchema = settingsSchema.extend({
+  apiKey: z.string().trim().max(500).optional(),
+  model: z.string().trim().min(1).max(200),
+  baseURL: z.string().trim().url().max(500),
+})
+
 export function GET() {
-  return json(runtime().db.getSettings())
+  return json({ ...runtime().db.getSettings(), ...publicModelConfig() })
 }
+
 export async function PATCH(request: Request) {
   try {
-    return json(runtime().db.updateSettings(settingsSchema.parse(await request.json())))
-  } catch (e) {
-    return failure(e)
+    const input = updateSchema.parse(await request.json())
+    const settings = runtime().db.updateSettings({
+      autoReviewEnabled: input.autoReviewEnabled,
+      reviewIntervalMinutes: input.reviewIntervalMinutes,
+    })
+    const model = writeModelConfig(undefined, {
+      apiKey: input.apiKey || undefined,
+      model: input.model,
+      baseURL: input.baseURL,
+    })
+    resetRuntime()
+    return json({ ...settings, ...publicModelConfig(model) })
+  } catch (error) {
+    return failure(error)
   }
 }

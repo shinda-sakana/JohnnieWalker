@@ -1,110 +1,324 @@
 :root {
-  font-family: Inter, system-ui;
-  color: #eaf0ff;
-  background: #0b1020;
+  color-scheme: dark;
+  font-family: Geist, "Avenir Next", "Segoe UI", sans-serif;
+  color: #f3e9dd;
+  background: #24201c;
+  --surface: #2d2823;
+  --surface-raised: #37302a;
+  --border: #4b423a;
+  --muted: #b9ada1;
+  --faint: #867a70;
+  --accent: #c96f45;
+  --accent-soft: #78452f;
+  --success: #7fa189;
+  --danger: #e08b7c;
 }
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #75665a transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  min-width: 32px;
+  min-height: 32px;
+  background: #75665a;
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #9b806e;
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background: var(--accent);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
 }
 body {
   margin: 0;
-}
-main {
-  padding: 18px;
-}
-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid #273657;
-  padding-bottom: 14px;
-}
-header h1 {
-  font-size: 23px;
-  margin: 3px 0;
-}
-header small {
-  color: #8fb6ff;
+  background: #24201c;
 }
 button,
 select {
   font: inherit;
-  border: 0;
-  border-radius: 8px;
-  padding: 8px 11px;
-  background: #253657;
-  color: white;
 }
-select {
-  width: 100%;
-  margin: 16px 0;
-}
-nav {
-  display: flex;
-  gap: 8px;
-  margin: 16px 0;
-}
-nav .active {
-  background: #5b8cff;
-}
-.title p,
-.empty {
-  color: #9eadcb;
-  line-height: 1.5;
-}
-.markdown-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: #f8fafc;
-  color: #172033;
-  border-radius: 12px;
+.sidepanel-shell {
+  min-height: 100dvh;
   padding: 18px;
-  line-height: 1.7;
-  font-family: ui-monospace, monospace;
+  scrollbar-gutter: stable;
 }
-.diff {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: #080d18;
-  padding: 0;
-  border-radius: 10px;
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
 }
-.diff span {
+.eyebrow {
   display: block;
-  padding: 2px 10px;
+  max-width: 240px;
+  overflow: hidden;
+  color: #d98a62;
+  font:
+    700 10px/1.4 "Geist Mono",
+    "Cascadia Code",
+    monospace;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
-.diff .added {
-  background: #123c2c;
-  color: #b9f8d2;
+h1 {
+  margin: 5px 0 0;
+  font-size: 25px;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
 }
-.diff .removed {
-  background: #4b1e2b;
-  color: #ffd0d9;
+h2 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.025em;
 }
-.diff .unchanged {
-  color: #aebbd3;
+p {
+  color: var(--muted);
+  line-height: 1.55;
 }
-.error {
-  color: #ff9b9b;
+button,
+select {
+  min-height: 44px;
+  color: #f3e9dd;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition:
+    transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background 140ms ease,
+    border-color 140ms ease;
+}
+button:hover {
+  background: #413830;
+  border-color: #706054;
+}
+button:active {
+  transform: translateY(1px);
+}
+button:focus-visible,
+select:focus-visible {
+  outline: 3px solid rgba(201, 111, 69, 0.3);
+  outline-offset: 2px;
+}
+.icon-button {
+  min-height: 38px;
+  padding: 0 12px;
+  color: #d98a62;
+  background: transparent;
+  font-size: 12px;
 }
 .session-status {
   display: grid;
-  gap: 5px;
-  margin: 14px 0;
-  padding: 12px 14px;
-  border: 1px solid #345087;
-  border-radius: 10px;
-  background: #142445;
+  gap: 7px;
+  margin: 16px 0;
+  padding: 13px 14px;
+  color: #dbcfc3;
+  background: #342d27;
+  border: 1px solid #655044;
+  border-radius: 11px;
 }
-.session-status span {
-  color: #aebddd;
+.session-status > span:last-child {
+  color: var(--muted);
   font-size: 12px;
 }
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.status-line i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: status-pulse 1.8s ease-in-out infinite;
+}
 .session-status.succeeded {
-  border-color: #287a57;
-  background: #123c2c;
+  border-color: #4f6d57;
+  background: #29372d;
+}
+.session-status.succeeded .status-line i {
+  background: var(--success);
+  animation: none;
 }
 .session-status.failed {
-  border-color: #91405a;
-  background: #4b1e2b;
+  border-color: #784c42;
+  background: #3c2924;
+}
+.session-status.failed .status-line i {
+  background: var(--danger);
+  animation: none;
+}
+.skill-select {
+  display: grid;
+  gap: 7px;
+  margin: 16px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.skill-select select {
+  width: 100%;
+  padding: 0 12px;
+}
+.view-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 16px 0 20px;
+  padding: 4px;
+  background: #1e1a17;
+  border: 1px solid #403831;
+  border-radius: 12px;
+}
+.view-tabs button {
+  min-height: 38px;
+  background: transparent;
+  border-color: transparent;
+  font-size: 12px;
+}
+.view-tabs button.active {
+  color: #fff8ef;
+  background: var(--surface-raised);
+  border-color: var(--border);
+}
+.skill-view {
+  min-width: 0;
+}
+.skill-title {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 11px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+.skill-title p {
+  margin: 5px 0 0;
+  font-size: 12px;
+}
+.document-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 38px;
+  color: #f0b18e;
+  background: #4c3529;
+  border-radius: 7px 7px 7px 3px;
+  font:
+    700 12px "Geist Mono",
+    "Cascadia Code",
+    monospace;
+}
+.markdown-text,
+.diff {
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font:
+    12px/1.7 "Geist Mono",
+    "Cascadia Code",
+    monospace;
+}
+.markdown-text {
+  padding: 17px;
+  color: #302a25;
+  background: #f6efe6;
+}
+.diff {
+  padding: 7px 0;
+  color: #c7bbb0;
+  background: #1c1916;
+}
+.diff span {
+  display: block;
+  padding: 2px 11px;
+}
+.diff .added {
+  color: #d8eadc;
+  background: #31483a;
+}
+.diff .removed {
+  color: #f2d6d0;
+  background: #56362f;
+}
+.empty {
+  padding: 26px 18px;
+  text-align: center;
+  color: #e8ddd1;
+  border: 1px dashed #5a4d43;
+  border-radius: 12px;
+}
+.empty p {
+  margin: 8px auto 0;
+  max-width: 30ch;
+  font-size: 12px;
+}
+.error {
+  padding: 11px 13px;
+  color: var(--danger);
+  background: #3c2924;
+  border: 1px solid #71493f;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.skeleton {
+  display: grid;
+  gap: 10px;
+  padding: 6px 0;
+}
+.skeleton i {
+  height: 12px;
+  border-radius: 5px;
+  background: #39312b;
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+}
+.skeleton i:nth-child(2) {
+  width: 82%;
+}
+.skeleton i:nth-child(3) {
+  width: 64%;
+}
+@keyframes status-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

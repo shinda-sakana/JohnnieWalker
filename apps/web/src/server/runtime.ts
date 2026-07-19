@@ -27,6 +27,10 @@ function makeRuntime() {
 export function runtime() {
   return (globalRuntime.__browserDistill ??= makeRuntime())
 }
+
+export function resetRuntime() {
+  delete globalRuntime.__browserDistill
+}
 export function startScheduler() {
   if (globalRuntime.__browserDistillTimer) return
   globalRuntime.__browserDistillTimer = setInterval(async () => {

@@ -36,6 +36,73 @@ type Detail = {
   compareVersion: (Version & { expandedMarkdown: string }) | null
   diff: { value: string; type: "added" | "removed" | "unchanged" }[]
 }
+type MenuOption = { value: string; label: string; description?: string }
+
+function SelectMenu({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: MenuOption[]
+  onChange: (value: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const menu = useRef<HTMLDivElement>(null)
+  const selected = options.find(option => option.value === value) ?? options[0]
+  return (
+    <div
+      className={`select-menu ${open ? "open" : ""}`}
+      ref={menu}
+      onBlur={event => {
+        if (!menu.current?.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={event => {
+        if (event.key === "Escape") setOpen(false)
+      }}
+    >
+      <span className="select-label">{label}</span>
+      <button
+        className="select-trigger"
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen(current => !current)}
+      >
+        <span>
+          <strong>{selected?.label ?? "请选择"}</strong>
+          {selected?.description && <small>{selected.description}</small>}
+        </span>
+        <i aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="select-popover" role="listbox" aria-label={label}>
+          {options.map(option => (
+            <button
+              className={option.value === value ? "selected" : ""}
+              role="option"
+              aria-selected={option.value === value}
+              type="button"
+              key={option.value}
+              onClick={() => {
+                onChange(option.value)
+                setOpen(false)
+              }}
+            >
+              <span>
+                <strong>{option.label}</strong>
+                {option.description && <small>{option.description}</small>}
+              </span>
+              {option.value === value && <span className="selection-mark">✓</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function openDirectoriesFor(path: string) {
   return new Set(ancestorDirectories(path))
@@ -71,7 +138,7 @@ export function MarkdownDocument({
                 >
                   <span>引用文档</span>
                   <strong>{reference}</strong>
-                  <small>{exists ? "打开文档 →" : "目标文档不存在"}</small>
+                  <small>{exists ? "打开文档" : "目标不存在"}</small>
                 </button>
               )
             }
@@ -133,7 +200,8 @@ function FileTree({
           {node.type === "directory" ? (
             <>
               <button className="directory" onClick={() => onToggle(node.path)} type="button">
-                <span>{expanded.has(node.path) ? "▾" : "▸"}</span> {node.name}
+                <span className="tree-chevron">{expanded.has(node.path) ? "⌄" : "›"}</span>
+                <span>{node.name}</span>
               </button>
               {expanded.has(node.path) && node.children && (
                 <FileTree
@@ -152,7 +220,8 @@ function FileTree({
               onClick={() => onSelect(node.path)}
               type="button"
             >
-              <span>◇</span> {node.name}
+              <span className="file-mark" aria-hidden="true" />
+              <span>{node.name}</span>
             </button>
           )}
         </li>
@@ -205,15 +274,15 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
     setVersion(next?.currentVersionId ?? "")
     setCompare("")
   }
-
   function openDocument(path: string) {
     if (files[path] === undefined) return
     setDocumentPath(path)
     setExpanded(current => new Set([...current, ...ancestorDirectories(path)]))
     setMode(current => (current === "diff" ? "preview" : current))
-    requestAnimationFrame(() => documentTop.current?.scrollIntoView({ behavior: "smooth" }))
+    requestAnimationFrame(() =>
+      documentTop.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    )
   }
-
   async function restore() {
     if (!detail || !confirm("恢复所选版本并创建一个新版本？")) return
     await fetch(`/api/domain-skills/${selected}`, {
@@ -225,12 +294,41 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
   }
 
   const domains = [...new Set(initialSkills.map(item => item.domain))]
+  const versionOptions =
+    skill?.versions.map((item, index) => ({
+      value: item.id,
+      label: index === 0 ? "当前版本" : `历史版本 ${skill.versions.length - index}`,
+      description: `${new Date(item.createdAt).toLocaleString()} · ${item.changeSummary}`,
+    })) ?? []
+  const compareOptions = [
+    { value: "", label: "不对比", description: "查看单个版本" },
+    ...(skill?.versions
+      .filter(item => item.id !== version)
+      .map(item => ({
+        value: item.id,
+        label: new Date(item.createdAt).toLocaleString(),
+        description: item.changeSummary,
+      })) ?? []),
+  ]
+
+  if (!initialSkills.length)
+    return (
+      <div className="empty-state">
+        <strong>还没有域名知识 Skill</strong>
+        <p>先从浏览器扩展蒸馏一个网页。</p>
+      </div>
+    )
+
   return (
-    <div className="skill-browser">
-      <aside>
+    <div className="skill-workspace">
+      <aside className="skill-catalog">
+        <div className="pane-heading">
+          <span>Skills</span>
+          <small>{initialSkills.length}</small>
+        </div>
         {domains.map(domain => (
-          <div key={domain}>
-            <b>{domain}</b>
+          <section key={domain}>
+            <h2>{domain}</h2>
             {initialSkills
               .filter(item => item.domain === domain)
               .map(item => (
@@ -239,62 +337,63 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
                   onClick={() => choose(item.id)}
                   key={item.id}
                 >
-                  {item.name}
+                  <strong>{item.name}</strong>
                   <small>{item.summary}</small>
                 </button>
               ))}
-          </div>
+          </section>
         ))}
       </aside>
-      <section className="panel skill-preview">
-        {skill ? (
+
+      <section className="skill-main">
+        {skill && (
           <>
-            <div className="row">
+            <header className="skill-header">
               <div>
+                <span className="skill-path">
+                  {skill.domain} / {skill.slug}
+                </span>
                 <h2>{skill.name}</h2>
-                <p className="muted">
-                  {skill.domain}/{skill.slug}
-                </p>
+                <p>{skill.summary}</p>
               </div>
-              <button className="secondary" onClick={restore}>
-                恢复所选版本
+              <button className="restore-button" onClick={restore}>
+                恢复此版本
               </button>
-            </div>
-            <div className="preview-toolbar">
-              <select value={version} onChange={event => setVersion(event.target.value)}>
-                {skill.versions.map(item => (
-                  <option value={item.id} key={item.id}>
-                    {new Date(item.createdAt).toLocaleString()} · {item.changeSummary}
-                  </option>
+            </header>
+            <div className="skill-controls">
+              <div className="version-controls">
+                <SelectMenu
+                  label="查看版本"
+                  value={version}
+                  options={versionOptions}
+                  onChange={setVersion}
+                />
+                <SelectMenu
+                  label="对比版本"
+                  value={compare}
+                  options={compareOptions}
+                  onChange={setCompare}
+                />
+              </div>
+              <div className="view-switch" aria-label="文档查看模式">
+                {(["preview", "source", "diff"] as const).map(item => (
+                  <button
+                    className={mode === item ? "active" : ""}
+                    onClick={() => setMode(item)}
+                    key={item}
+                  >
+                    {item === "preview" ? "预览" : item === "source" ? "源码" : "Diff"}
+                  </button>
                 ))}
-              </select>
-              <select value={compare} onChange={event => setCompare(event.target.value)}>
-                <option value="">对比父版本</option>
-                {skill.versions
-                  .filter(item => item.id !== version)
-                  .map(item => (
-                    <option value={item.id} key={item.id}>
-                      对比 {new Date(item.createdAt).toLocaleString()}
-                    </option>
-                  ))}
-              </select>
-              {(["preview", "source", "diff"] as const).map(item => (
-                <button
-                  className={mode === item ? "active" : "secondary"}
-                  onClick={() => setMode(item)}
-                  key={item}
-                >
-                  {item === "preview" ? "Markdown 预览" : item === "source" ? "源码" : "版本 Diff"}
-                </button>
-              ))}
+              </div>
             </div>
             {error && <p className="error">{error}</p>}
             {detail && (
-              <div className="skill-package-browser">
-                <nav className="skill-package-tree" aria-label="Skill 文件目录">
-                  <div>
-                    <strong>文件</strong>
-                    <small>{Object.keys(files).length} 个文档</small>
+              <div className="package-workspace">
+                <nav className="file-pane" aria-label="Skill 文件目录">
+                  <div className="pane-heading">
+                    <span>文件</span>
+                    <small>{Object.keys(files).length}</small>
                   </div>
                   <FileTree
                     nodes={tree}
@@ -303,52 +402,56 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
                     onToggle={path =>
                       setExpanded(current => {
                         const next = new Set(current)
-                        if (next.has(path)) next.delete(path)
-                        else next.add(path)
+                        next.has(path) ? next.delete(path) : next.add(path)
                         return next
                       })
                     }
                     onSelect={openDocument}
                   />
                 </nav>
-                <div className="skill-document" ref={documentTop}>
-                  <div className="skill-document-heading">
+                <div className="document-pane" ref={documentTop}>
+                  <header>
                     <span>当前文档</span>
                     <code>{documentPath}</code>
+                  </header>
+                  <div className="document-scroll">
+                    {mode === "preview" && (
+                      <MarkdownDocument
+                        currentPath={documentPath}
+                        files={files}
+                        onOpen={openDocument}
+                      >
+                        {content}
+                      </MarkdownDocument>
+                    )}
+                    {mode === "source" && (
+                      <CodeMirror
+                        value={content}
+                        extensions={[markdown()]}
+                        editable={false}
+                        readOnly
+                        basicSetup={{
+                          lineNumbers: true,
+                          foldGutter: true,
+                          highlightActiveLine: false,
+                        }}
+                        theme="dark"
+                      />
+                    )}
+                    {mode === "diff" && <DiffView parts={detail.diff} />}
                   </div>
-                  {mode === "preview" && (
-                    <MarkdownDocument
-                      currentPath={documentPath}
-                      files={files}
-                      onOpen={openDocument}
-                    >
-                      {content}
-                    </MarkdownDocument>
-                  )}
-                  {mode === "source" && (
-                    <CodeMirror
-                      value={content}
-                      extensions={[markdown()]}
-                      editable={false}
-                      readOnly
-                      basicSetup={{
-                        lineNumbers: true,
-                        foldGutter: true,
-                        highlightActiveLine: false,
-                      }}
-                      theme="dark"
-                    />
-                  )}
-                  {mode === "diff" && <DiffView parts={detail.diff} />}
                 </div>
               </div>
             )}
-            <p className="muted">
-              来源：<a href={detail?.version.sourceUrl}>{detail?.version.sourceUrl}</a>
-            </p>
+            {detail?.version.sourceUrl && (
+              <footer className="skill-source">
+                <span>来源</span>
+                <a href={detail.version.sourceUrl} target="_blank" rel="noreferrer">
+                  {detail.version.sourceUrl}
+                </a>
+              </footer>
+            )}
           </>
-        ) : (
-          <p className="muted">暂无域名知识 Skill，请先从扩展蒸馏网页。</p>
         )}
       </section>
     </div>

@@ -155,7 +155,13 @@ describe("document session orchestration", () => {
     })
     expect(db.getDocumentSnapshot(upload.snapshotId)?.document).toEqual(capture)
     expect(db.listDocumentAgentMessages(started.sessionId)).toEqual([
-      expect.objectContaining({ kind: "error", content: { message: "model unavailable" } }),
+      expect.objectContaining({
+        kind: "error",
+        content: {
+          message: "model unavailable",
+          logId: expect.stringMatching(/^LOG-[A-Z0-9]{10}$/),
+        },
+      }),
     ])
   })
 
