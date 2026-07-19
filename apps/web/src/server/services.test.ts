@@ -5,9 +5,6 @@ import { createServices, type ModelGateway } from "./services"
 const model: ModelGateway = {
   async distill() {
     return {
-      cards: [
-        { title: "Test card", summary: "Useful summary", keyPoints: ["Key point"], tags: ["test"] },
-      ],
       skillOperations: [
         {
           operation: "create",
@@ -38,27 +35,28 @@ describe("business services", () => {
     return { db, services: createServices(db, model, { materialize: async () => "test-path" }) }
   }
 
-  it("distills and persists cards", async () => {
+  it("completes the legacy job with no cards for skill-only distillation", async () => {
     const { db, services } = setup()
     const result = await services.distillPage({
       title: "Page",
       url: "https://example.com",
       content: "A sufficiently long readable page body.",
     })
-    expect(result.cards[0].title).toBe("Test card")
-    expect(db.listCards()).toHaveLength(1)
+    expect(result.cards).toEqual([])
+    expect(db.listCards()).toEqual([])
   })
 
   it("skips review without feedback and versions a skill after feedback", async () => {
     const { db, services } = setup()
     expect((await services.runReview("manual")).status).toBe("skipped")
-    const [card] = (
-      await services.distillPage({
-        title: "Page",
-        url: "https://example.com",
-        content: "A sufficiently long readable page body.",
-      })
-    ).cards
+    const job = db.createJob({
+      title: "Page",
+      url: "https://example.com",
+      content: "A sufficiently long readable page body.",
+    })
+    const [card] = db.completeJob(job.id, [
+      { title: "Test card", summary: "Useful summary", keyPoints: ["Key point"], tags: ["test"] },
+    ])
     db.updateFeedback(card.id, { preference: "like" })
     expect((await services.runReview("manual")).status).toBe("succeeded")
     expect(db.listSkills()[0].versions[0].content).toContain("testing")
@@ -72,7 +70,6 @@ describe("business services", () => {
       async distill() {
         pass++
         return {
-          cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
           skillOperations: [
             pass === 1
               ? {
@@ -126,7 +123,6 @@ describe("business services", () => {
       ...model,
       async distill() {
         return {
-          cards: [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }],
           skillOperations: [
             {
               operation: "update" as const,
@@ -158,7 +154,6 @@ describe("business services", () => {
       ...model,
       async distill() {
         return {
-          cards: [],
           skillOperations: [
             {
               operation: "create" as const,

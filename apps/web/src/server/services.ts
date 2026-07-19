@@ -63,7 +63,7 @@ export function createServices(
             ),
           ),
         )
-        const cards = db.completeJob(job.id, result.cards),
+        const cards = db.completeJob(job.id, []),
           domainSkillChanges: DomainSkillChange[] = []
         for (const operation of result.skillOperations) {
           if (operation.operation === "unchanged") continue

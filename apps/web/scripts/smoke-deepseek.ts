@@ -14,7 +14,9 @@ async function main() {
   const result = domainDistillResultSchema.parse(
     await createDeepSeekGateway().distill(buildDistillPrompt(page, [])),
   )
-  console.log(`DeepSeek smoke passed: ${result.cards.length} card(s) returned.`)
+  console.log(
+    `DeepSeek smoke passed: ${result.skillOperations.length} skill operation(s) returned.`,
+  )
 }
 main().catch(error => {
   console.error(error instanceof Error ? error.message : error)
