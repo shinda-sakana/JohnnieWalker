@@ -21,9 +21,20 @@ export type KnowledgeSkillQueueItem = {
   attempts: number
   nextAttemptAt: number | null
   lastError: string | null
+  leaseToken: string | null
+  leaseGeneration: number | null
   leaseExpiresAt: number | null
   createdAt: number
   updatedAt: number
+}
+export type KnowledgeSkillLease = Omit<
+  KnowledgeSkillQueueItem,
+  "status" | "leaseToken" | "leaseGeneration" | "leaseExpiresAt"
+> & {
+  status: "processing"
+  leaseToken: string
+  leaseGeneration: number
+  leaseExpiresAt: number
 }
 type FeedbackEvent = {
   id: number
@@ -134,6 +145,7 @@ export class DistillDatabase {
         created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS knowledge_card_versions_card_idx ON knowledge_card_versions(card_id,created_at);
+      CREATE UNIQUE INDEX IF NOT EXISTS knowledge_card_versions_root_idx ON knowledge_card_versions(card_id) WHERE parent_version_id IS NULL;
       CREATE TABLE IF NOT EXISTS knowledge_card_skill_sources (
         card_version_id TEXT NOT NULL REFERENCES knowledge_card_versions(id) ON DELETE CASCADE,
         skill_id TEXT NOT NULL,
@@ -168,6 +180,8 @@ export class DistillDatabase {
         PRIMARY KEY(source_type,source_id,source_version_id,source_path,chunk_index)
       );
     `)
+    this.ensureColumn("knowledge_skill_queue", "lease_token", "TEXT")
+    this.ensureColumn("knowledge_skill_queue", "lease_generation", "INTEGER")
     this.migrateLegacyCardVersions()
   }
 
@@ -181,25 +195,30 @@ export class DistillDatabase {
     const rows = this.sqlite
       .prepare("SELECT * FROM cards WHERE current_version_id IS NULL")
       .all() as any[]
+    const findRoot = this.sqlite.prepare(
+      "SELECT id FROM knowledge_card_versions WHERE card_id=? AND parent_version_id IS NULL",
+    )
     const insert = this.sqlite.prepare(
-      "INSERT OR IGNORE INTO knowledge_card_versions (id,card_id,parent_version_id,title,summary,key_points,tags,source_context,change_reason,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO knowledge_card_versions (id,card_id,parent_version_id,title,summary,key_points,tags,source_context,change_reason,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
     )
     const point = this.sqlite.prepare("UPDATE cards SET current_version_id=? WHERE id=?")
     this.sqlite.transaction(() => {
       for (const row of rows) {
-        const versionId = `legacy-${row.id}`
-        insert.run(
-          versionId,
-          row.id,
-          null,
-          row.title,
-          row.summary,
-          row.key_points,
-          row.tags,
-          row.source_context,
-          "legacy migration",
-          row.created_at,
-        )
+        const existing = findRoot.get(row.id) as { id: string } | undefined
+        const versionId = existing?.id ?? randomUUID()
+        if (!existing)
+          insert.run(
+            versionId,
+            row.id,
+            null,
+            row.title,
+            row.summary,
+            row.key_points,
+            row.tags,
+            row.source_context,
+            "legacy migration",
+            row.created_at,
+          )
         point.run(versionId, row.id)
       }
     })()
@@ -277,7 +296,7 @@ export class DistillDatabase {
     return (
       this.sqlite
         .prepare(
-          `SELECT c.*,v.title version_title,v.summary version_summary,v.key_points version_key_points,
+          `SELECT c.*,v.id version_id,v.title version_title,v.summary version_summary,v.key_points version_key_points,
              v.tags version_tags,v.source_context version_source_context
            FROM cards c LEFT JOIN knowledge_card_versions v ON v.id=c.current_version_id
            WHERE c.archived_at IS NULL ORDER BY c.created_at DESC`,
@@ -289,7 +308,10 @@ export class DistillDatabase {
       summary: row.version_summary ?? row.summary,
       keyPoints: JSON.parse(row.version_key_points ?? row.key_points),
       tags: JSON.parse(row.version_tags ?? row.tags),
-      sourceContext: row.version_source_context ?? row.source_context ?? undefined,
+      sourceContext:
+        row.version_id === null
+          ? (row.source_context ?? undefined)
+          : (row.version_source_context ?? undefined),
       favorite: Boolean(row.favorite),
       preference: row.preference,
       createdAt: new Date(row.created_at).toISOString(),
@@ -403,6 +425,8 @@ export class DistillDatabase {
       attempts: row.attempts,
       nextAttemptAt: row.next_attempt_at,
       lastError: row.last_error,
+      leaseToken: row.lease_token,
+      leaseGeneration: row.lease_generation,
       leaseExpiresAt: row.lease_expires_at,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -420,9 +444,13 @@ export class DistillDatabase {
           (skill_id,target_version_id,operation,status,generation,attempts,created_at,updated_at)
          VALUES (?,?,?,'pending',1,0,?,?)
          ON CONFLICT(skill_id) DO UPDATE SET
-          target_version_id=excluded.target_version_id,operation=excluded.operation,status='pending',
+          target_version_id=excluded.target_version_id,operation=excluded.operation,
+          status=CASE WHEN knowledge_skill_queue.status='processing' THEN 'processing' ELSE 'pending' END,
           generation=knowledge_skill_queue.generation+1,next_attempt_at=NULL,last_error=NULL,
-          lease_expires_at=NULL,updated_at=excluded.updated_at`,
+          lease_expires_at=CASE WHEN knowledge_skill_queue.status='processing' THEN knowledge_skill_queue.lease_expires_at ELSE NULL END,
+          lease_token=CASE WHEN knowledge_skill_queue.status='processing' THEN knowledge_skill_queue.lease_token ELSE NULL END,
+          lease_generation=CASE WHEN knowledge_skill_queue.status='processing' THEN knowledge_skill_queue.lease_generation ELSE NULL END,
+          updated_at=excluded.updated_at`,
       )
       .run(skillId, versionId, operation, now, now)
     return this.listKnowledgeSkillQueue().find(item => item.skillId === skillId)!
@@ -434,11 +462,11 @@ export class DistillDatabase {
         .all() as any[]
     ).map(row => this.mapKnowledgeSkillQueue(row))
   }
-  leaseKnowledgeSkillChange(now: number, leaseMs: number) {
+  leaseKnowledgeSkillChange(now: number, leaseMs: number): KnowledgeSkillLease | undefined {
     return this.sqlite.transaction(() => {
       this.sqlite
         .prepare(
-          "UPDATE knowledge_skill_queue SET status='pending',lease_expires_at=NULL,updated_at=? WHERE status='processing' AND lease_expires_at<=?",
+          "UPDATE knowledge_skill_queue SET status='pending',lease_expires_at=NULL,lease_token=NULL,lease_generation=NULL,updated_at=? WHERE status='processing' AND lease_expires_at<=?",
         )
         .run(now, now)
       const row = this.sqlite
@@ -449,52 +477,66 @@ export class DistillDatabase {
         )
         .get(now) as any
       if (!row) return undefined
-      this.sqlite
+      const leaseToken = randomUUID()
+      const result = this.sqlite
         .prepare(
-          "UPDATE knowledge_skill_queue SET status='processing',attempts=attempts+1,lease_expires_at=?,updated_at=? WHERE skill_id=? AND generation=?",
+          `UPDATE knowledge_skill_queue SET status='processing',attempts=attempts+1,
+            lease_expires_at=?,lease_token=?,lease_generation=generation,updated_at=?
+           WHERE skill_id=? AND generation=? AND (status='pending' OR (status='retry_wait' AND next_attempt_at<=?))`,
         )
-        .run(now + leaseMs, now, row.skill_id, row.generation)
+        .run(now + leaseMs, leaseToken, now, row.skill_id, row.generation, now)
+      if (result.changes !== 1) return undefined
       return this.mapKnowledgeSkillQueue(
         this.sqlite
           .prepare("SELECT * FROM knowledge_skill_queue WHERE skill_id=?")
           .get(row.skill_id),
-      )
+      ) as KnowledgeSkillLease
     })()
   }
-  completeKnowledgeSkillChange(skillId: string, generation: number) {
-    const result = this.sqlite
-      .prepare(
-        "DELETE FROM knowledge_skill_queue WHERE skill_id=? AND generation=? AND status='processing'",
-      )
-      .run(skillId, generation)
-    if (result.changes === 0)
+  completeKnowledgeSkillChange(skillId: string, generation: number, leaseToken: string) {
+    return this.sqlite.transaction(() => {
+      const result = this.sqlite
+        .prepare(
+          `DELETE FROM knowledge_skill_queue
+           WHERE skill_id=? AND generation=? AND lease_generation=? AND lease_token=? AND status='processing'`,
+        )
+        .run(skillId, generation, generation, leaseToken)
+      if (result.changes === 1) return true
       this.sqlite
         .prepare(
-          "UPDATE knowledge_skill_queue SET status='pending',next_attempt_at=NULL,lease_expires_at=NULL,updated_at=? WHERE skill_id=?",
+          `UPDATE knowledge_skill_queue SET status='pending',next_attempt_at=NULL,
+            lease_expires_at=NULL,lease_token=NULL,lease_generation=NULL,updated_at=?
+           WHERE skill_id=? AND generation<>? AND lease_generation=? AND lease_token=? AND status='processing'`,
         )
-        .run(Date.now(), skillId)
-    return result.changes === 1
+        .run(Date.now(), skillId, generation, generation, leaseToken)
+      return false
+    })()
   }
   retryKnowledgeSkillChange(
     skillId: string,
     generation: number,
+    leaseToken: string,
     error: string,
     nextAttemptAt: number,
   ) {
-    const result = this.sqlite
-      .prepare(
-        `UPDATE knowledge_skill_queue SET status='retry_wait',last_error=?,next_attempt_at=?,
-          lease_expires_at=NULL,updated_at=?
-         WHERE skill_id=? AND generation=? AND status='processing'`,
-      )
-      .run(error, nextAttemptAt, Date.now(), skillId, generation)
-    if (result.changes === 0)
-      this.sqlite
+    return this.sqlite.transaction(() => {
+      const result = this.sqlite
         .prepare(
-          "UPDATE knowledge_skill_queue SET status='pending',next_attempt_at=NULL,lease_expires_at=NULL,updated_at=? WHERE skill_id=?",
+          `UPDATE knowledge_skill_queue SET status='retry_wait',last_error=?,next_attempt_at=?,
+            lease_expires_at=NULL,lease_token=NULL,lease_generation=NULL,updated_at=?
+           WHERE skill_id=? AND generation=? AND lease_generation=? AND lease_token=? AND status='processing'`,
         )
-        .run(Date.now(), skillId)
-    return result.changes === 1
+        .run(error, nextAttemptAt, Date.now(), skillId, generation, generation, leaseToken)
+      if (result.changes === 0)
+        this.sqlite
+          .prepare(
+            `UPDATE knowledge_skill_queue SET status='pending',next_attempt_at=NULL,
+              lease_expires_at=NULL,lease_token=NULL,lease_generation=NULL,updated_at=?
+             WHERE skill_id=? AND generation<>? AND lease_generation=? AND lease_token=? AND status='processing'`,
+          )
+          .run(Date.now(), skillId, generation, generation, leaseToken)
+      return result.changes === 1
+    })()
   }
   createSkill(name: string, content: string, enabled = true, rationale = "manual") {
     const id = randomUUID(),

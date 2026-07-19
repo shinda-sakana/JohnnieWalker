@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
+import { unlinkSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import Database from "better-sqlite3"
 import { createDatabase, DistillDatabase } from "./index"
 
@@ -34,16 +37,21 @@ describe("DistillDatabase", () => {
 
   it("migrates a legacy card to exactly one immutable initial version", () => {
     db.close()
-    const sqlite = new Database(":memory:")
+    const path = join(tmpdir(), `browser-distill-${randomUUID()}.sqlite`)
+    const sqlite = new Database(path)
     sqlite.exec(`
       CREATE TABLE pages (id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, content TEXT NOT NULL, description TEXT, created_at INTEGER NOT NULL);
       CREATE TABLE jobs (id TEXT PRIMARY KEY, page_id TEXT NOT NULL REFERENCES pages(id), status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL, completed_at INTEGER);
       CREATE TABLE cards (id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id), title TEXT NOT NULL, summary TEXT NOT NULL, key_points TEXT NOT NULL, tags TEXT NOT NULL, source_context TEXT, favorite INTEGER NOT NULL DEFAULT 0, preference TEXT, created_at INTEGER NOT NULL);
+      CREATE TABLE knowledge_card_versions (id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE, parent_version_id TEXT REFERENCES knowledge_card_versions(id), title TEXT NOT NULL, summary TEXT NOT NULL, key_points TEXT NOT NULL, tags TEXT NOT NULL, source_context TEXT, change_reason TEXT NOT NULL, created_at INTEGER NOT NULL);
       INSERT INTO pages VALUES ('page-1','Page','https://example.com','content',NULL,100);
       INSERT INTO jobs VALUES ('job-1','page-1','succeeded',NULL,100,100);
       INSERT INTO cards VALUES ('card-1','job-1','Legacy','Summary','["Point"]','["tag"]',NULL,1,'like',100);
+      INSERT INTO cards VALUES ('card-2','job-1','Other','Other','["Other"]','[]',NULL,0,NULL,90);
+      INSERT INTO knowledge_card_versions VALUES ('legacy-card-1','card-2',NULL,'Other','Other','["Other"]','[]',NULL,'existing',90);
     `)
-    db = new DistillDatabase(sqlite)
+    sqlite.close()
+    db = createDatabase(path)
     expect(db.listCardVersions("card-1")).toHaveLength(1)
     expect(db.listCards()[0]).toMatchObject({
       id: "card-1",
@@ -51,6 +59,12 @@ describe("DistillDatabase", () => {
       favorite: true,
       preference: "like",
     })
+    db.close()
+    db = createDatabase(path)
+    expect(db.listCardVersions("card-1")).toHaveLength(1)
+    db.close()
+    unlinkSync(path)
+    db = createDatabase(":memory:")
   })
 
   it("coalesces queued skill changes by skill ID", () => {
@@ -65,7 +79,7 @@ describe("DistillDatabase", () => {
     db.enqueueKnowledgeSkillChange("skill-1", "v1", "upsert")
     const leased = db.leaseKnowledgeSkillChange(100, 50)!
     db.enqueueKnowledgeSkillChange("skill-1", "v2", "upsert")
-    db.completeKnowledgeSkillChange(leased.skillId, leased.generation)
+    db.completeKnowledgeSkillChange(leased.skillId, leased.generation, leased.leaseToken)
     expect(db.listKnowledgeSkillQueue()).toMatchObject([
       { targetVersionId: "v2", status: "pending", generation: 2 },
     ])
@@ -75,9 +89,15 @@ describe("DistillDatabase", () => {
     db.enqueueKnowledgeSkillChange("skill-1", "v1", "upsert")
     const leased = db.leaseKnowledgeSkillChange(100, 50)!
     db.enqueueKnowledgeSkillChange("skill-1", "v2", "upsert")
-    expect(db.retryKnowledgeSkillChange(leased.skillId, leased.generation, "failed", 500)).toBe(
-      false,
-    )
+    expect(
+      db.retryKnowledgeSkillChange(
+        leased.skillId,
+        leased.generation,
+        leased.leaseToken,
+        "failed",
+        500,
+      ),
+    ).toBe(false)
     expect(db.listKnowledgeSkillQueue()).toMatchObject([
       { targetVersionId: "v2", status: "pending", generation: 2, lastError: null },
     ])
@@ -91,6 +111,48 @@ describe("DistillDatabase", () => {
       skillId: "skill-1",
       status: "processing",
       attempts: 2,
+    })
+  })
+
+  it("rejects completion and retry from an expired lease after the same generation is re-leased", () => {
+    db.enqueueKnowledgeSkillChange("skill-1", "v1", "upsert")
+    const expired = db.leaseKnowledgeSkillChange(100, 50)!
+    const active = db.leaseKnowledgeSkillChange(150, 50)!
+    expect(active.leaseToken).not.toBe(expired.leaseToken)
+    expect(
+      db.completeKnowledgeSkillChange(expired.skillId, expired.generation, expired.leaseToken),
+    ).toBe(false)
+    expect(
+      db.retryKnowledgeSkillChange(
+        expired.skillId,
+        expired.generation,
+        expired.leaseToken,
+        "stale",
+        500,
+      ),
+    ).toBe(false)
+    expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({
+      status: "processing",
+      leaseToken: active.leaseToken,
+      leaseExpiresAt: 200,
+    })
+  })
+
+  it("does not let an old generation clear a newer generation's active lease", () => {
+    db.enqueueKnowledgeSkillChange("skill-1", "v1", "upsert")
+    const old = db.leaseKnowledgeSkillChange(100, 50)!
+    db.enqueueKnowledgeSkillChange("skill-1", "v2", "upsert")
+    expect(db.completeKnowledgeSkillChange(old.skillId, old.generation, old.leaseToken)).toBe(false)
+    const active = db.leaseKnowledgeSkillChange(110, 50)!
+    expect(active.generation).toBe(2)
+    expect(db.completeKnowledgeSkillChange(old.skillId, old.generation, old.leaseToken)).toBe(false)
+    expect(
+      db.retryKnowledgeSkillChange(old.skillId, old.generation, old.leaseToken, "stale", 500),
+    ).toBe(false)
+    expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({
+      generation: 2,
+      status: "processing",
+      leaseToken: active.leaseToken,
     })
   })
 
@@ -117,6 +179,31 @@ describe("DistillDatabase", () => {
       preference: "like",
       favorite: true,
     })
+  })
+
+  it("treats a current version's null source context as authoritative", () => {
+    const job = db.createJob({
+      title: "Page",
+      url: "https://example.com",
+      content: "A sufficiently long readable page body.",
+    })
+    const [card] = db.completeJob(job.id, [
+      {
+        title: "First",
+        summary: "Summary",
+        keyPoints: ["Point"],
+        tags: [],
+        sourceContext: "legacy context",
+      },
+    ])
+    db.addKnowledgeCardVersion(card.id, {
+      title: "Second",
+      summary: "Revised",
+      keyPoints: ["New point"],
+      tags: [],
+      changeReason: "remove context",
+    })
+    expect(db.listCards()[0].sourceContext).toBeUndefined()
   })
 
   it("creates default card retrieval settings", () => {
