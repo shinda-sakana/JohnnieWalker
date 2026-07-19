@@ -8,10 +8,23 @@ import type { SkillFiles } from "@browser-distill/db"
 const refPattern = /```distill:ref\s*\n([^\n`]+)\s*\n```/g
 const linkedRefPattern = /^[ \t]*(?:>[ \t]*)?\[distill:ref\]\(([^)\n]+)\)[ \t]*$/gm
 const quotedRefPattern = /^[ \t]*>[ \t]*distill:ref[ \t]+(\S+\.md)[ \t]*$/gm
+const linkedFileKeyPattern = /^\[[^\]\n]+\]\(([^)\n]+)\)$/
+
+function normalizeSkillFileKeys(files: SkillFiles): SkillFiles {
+  const normalized: SkillFiles = {}
+  for (const [rawPath, content] of Object.entries(files)) {
+    const linkedPath = rawPath.trim().match(linkedFileKeyPattern)?.[1]?.trim()
+    const path = linkedPath ? safePath(linkedPath) : rawPath
+    if (normalized[path] !== undefined && normalized[path] !== content)
+      throw new Error(`Duplicate Skill file path after normalization: ${path}`)
+    normalized[path] = content
+  }
+  return normalized
+}
 
 export function normalizeDistillReferences(files: SkillFiles): SkillFiles {
   return Object.fromEntries(
-    Object.entries(files).map(([path, content]) => [
+    Object.entries(normalizeSkillFileKeys(files)).map(([path, content]) => [
       path,
       content
         .replace(linkedRefPattern, (_, raw) => `\`\`\`distill:ref\n${String(raw).trim()}\n\`\`\``)

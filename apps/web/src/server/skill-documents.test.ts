@@ -26,6 +26,14 @@ describe("domain skill documents", () => {
     expect(expandReferences(files)).toContain("Quoted reference detail")
     expect(expandReferences(files)).toContain("Plain reference detail")
   })
+  it("repairs a Markdown link accidentally used as a file key", () => {
+    const normalized = validateSkillFiles({
+      "SKILL.md": "# Pricing\n\n```distill:ref\nreferences/details.md\n```\n",
+      "[details](references/details.md)": "# Details\n\nPricing evidence.",
+    })
+    expect(normalized["references/details.md"]).toContain("Pricing evidence")
+    expect(normalized["[details](references/details.md)"]).toBeUndefined()
+  })
   it("normalizes plain blockquote references without consuming explanatory quotes", () => {
     const files = {
       "SKILL.md":
@@ -55,5 +63,8 @@ describe("domain skill documents", () => {
     expect(() => validateSkillFiles({ "SKILL.md": "> [distill:ref](../secret.md)" })).toThrow(
       "safe relative",
     )
+    expect(() =>
+      validateSkillFiles({ "SKILL.md": "# Main", "[secret](../secret.md)": "hidden" }),
+    ).toThrow("safe relative")
   })
 })
