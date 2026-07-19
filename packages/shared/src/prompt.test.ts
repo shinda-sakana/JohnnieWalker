@@ -1,7 +1,41 @@
 import { describe, expect, it } from "vitest"
-import { buildDistillPrompt, buildReviewPrompt, buildSkillQualityReviewPrompt } from "./index"
+import {
+  buildCardReconciliationPrompt,
+  buildDistillPrompt,
+  buildReviewPrompt,
+  buildSkillQualityReviewPrompt,
+} from "./index"
 
 describe("prompt builders", () => {
+  it("builds card reconciliation from persisted version context and all preferences", () => {
+    const prompt = buildCardReconciliationPrompt({
+      skill: {
+        id: "skill-1",
+        versionId: "version-2",
+        domain: "example.com",
+        name: "Databases",
+        files: { "SKILL.md": "# Durable fact" },
+      },
+      preferences: [
+        { name: "Tone", content: "Prefer terse cards" },
+        { name: "Depth", content: "Include caveats" },
+      ],
+      similarCards: [
+        {
+          cardId: "card-1",
+          versionId: "card-v1",
+          domain: "example.com",
+          text: "Existing card",
+          distance: 0.1,
+        },
+      ],
+    })
+    expect(prompt).toContain("version-2")
+    expect(prompt).toContain("# Durable fact")
+    expect(prompt).toContain("Prefer terse cards")
+    expect(prompt).toContain("Include caveats")
+    expect(prompt).toContain("create, revise, archive, or unchanged")
+  })
   it("explicitly prohibits knowledge card output", () => {
     expect(
       buildDistillPrompt(

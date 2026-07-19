@@ -3,6 +3,7 @@ import { embedMany, generateText, Output } from "ai"
 import {
   buildSkillQualityReviewPrompt,
   domainDistillResultSchema,
+  cardReconciliationResultSchema,
   reviewResultSchema,
 } from "@browser-distill/shared"
 import type { ModelGateway } from "./services"
@@ -130,6 +131,13 @@ export function createDeepSeekGateway(
       return generateJson(
         `${prompt}\n\nReturn only JSON with this exact shape: {"skillName":"...","content":"...","rationale":"..."}.`,
         value => reviewResultSchema.parse(value),
+      )
+    },
+    async reconcile(prompt) {
+      requireKey()
+      return generateJson(
+        `${prompt}\n\nReturn only JSON as {"decisions":[...]}. Operations are create (card, changeReason, supportingSkills), revise (cardId, card, changeReason, supportingSkills), archive (cardId, reason), or unchanged (reason). supportingSkills entries require skillId and skillVersionId.`,
+        value => cardReconciliationResultSchema.parse(value),
       )
     },
   }

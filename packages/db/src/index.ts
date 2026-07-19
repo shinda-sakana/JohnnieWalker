@@ -38,6 +38,23 @@ export type KnowledgeSkillLease = Omit<
   leaseGeneration: number
   leaseExpiresAt: number
 }
+export type CardWorkerMutation =
+  | {
+      operation: "create"
+      card: CardDraft
+      changeReason: string
+      sources: Array<{ skillId: string; skillVersionId: string }>
+      embedding: { model: string; vector: number[] }
+    }
+  | {
+      operation: "revise"
+      cardId: string
+      card: CardDraft
+      changeReason: string
+      sources: Array<{ skillId: string; skillVersionId: string }>
+      embedding: { model: string; vector: number[] }
+    }
+  | { operation: "archive"; cardId: string }
 type FeedbackEvent = {
   id: number
   cardTitle: string
@@ -544,6 +561,140 @@ export class DistillDatabase {
         )
         .run(Date.now(), skillId, generation, generation, leaseToken)
       return false
+    })()
+  }
+  commitCardWorkerLease(lease: KnowledgeSkillLease, mutations: CardWorkerMutation[]) {
+    return this.sqlite.transaction(() => {
+      const owned = this.sqlite
+        .prepare(
+          "SELECT generation FROM knowledge_skill_queue WHERE skill_id=? AND status='processing' AND lease_generation=? AND lease_token=?",
+        )
+        .get(lease.skillId, lease.generation, lease.leaseToken) as
+        { generation: number } | undefined
+      if (!owned || owned.generation !== lease.generation) {
+        this.completeKnowledgeSkillChange(lease.skillId, lease.generation, lease.leaseToken)
+        return false
+      }
+      this.sqlite
+        .prepare(
+          "INSERT OR IGNORE INTO pages (id,title,url,content,created_at) VALUES ('card-worker-page','Card worker','https://local.invalid/card-worker','Persisted Knowledge Skill card reconciliation.',0)",
+        )
+        .run()
+      this.sqlite
+        .prepare(
+          "INSERT OR IGNORE INTO jobs (id,page_id,status,created_at,completed_at) VALUES ('card-worker-job','card-worker-page','succeeded',0,0)",
+        )
+        .run()
+      for (const mutation of mutations) {
+        if (mutation.operation === "archive") {
+          this.sqlite
+            .prepare("UPDATE cards SET archived_at=? WHERE id=?")
+            .run(Date.now(), mutation.cardId)
+          continue
+        }
+        const cardId = mutation.operation === "create" ? randomUUID() : mutation.cardId
+        const current = this.sqlite
+          .prepare("SELECT current_version_id FROM cards WHERE id=?")
+          .get(cardId) as { current_version_id: string } | undefined
+        if (mutation.operation === "revise" && !current) throw new Error("Card not found")
+        const versionId = randomUUID(),
+          now = Date.now()
+        if (mutation.operation === "create")
+          this.sqlite
+            .prepare(
+              "INSERT INTO cards (id,job_id,title,summary,key_points,tags,source_context,created_at,current_version_id) VALUES (?,?,?,?,?,?,?,?,?)",
+            )
+            .run(
+              cardId,
+              "card-worker-job",
+              mutation.card.title,
+              mutation.card.summary,
+              JSON.stringify(mutation.card.keyPoints),
+              JSON.stringify(mutation.card.tags),
+              mutation.card.sourceContext ?? null,
+              now,
+              versionId,
+            )
+        this.sqlite
+          .prepare("INSERT INTO knowledge_card_versions VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .run(
+            versionId,
+            cardId,
+            current?.current_version_id ?? null,
+            mutation.card.title,
+            mutation.card.summary,
+            JSON.stringify(mutation.card.keyPoints),
+            JSON.stringify(mutation.card.tags),
+            mutation.card.sourceContext ?? null,
+            mutation.changeReason,
+            now,
+          )
+        if (mutation.operation === "revise")
+          this.sqlite
+            .prepare("UPDATE cards SET current_version_id=?,archived_at=NULL WHERE id=?")
+            .run(versionId, cardId)
+        const insertSource = this.sqlite.prepare(
+          "INSERT INTO knowledge_card_skill_sources VALUES (?,?,?)",
+        )
+        for (const source of mutation.sources) {
+          const persisted = this.getDomainSkillVersion(source.skillId, source.skillVersionId)
+          if (!persisted)
+            throw new Error("Card provenance must reference a persisted Skill version")
+          insertSource.run(versionId, source.skillId, source.skillVersionId)
+        }
+        const text = [
+          mutation.card.title,
+          mutation.card.summary,
+          ...mutation.card.keyPoints,
+          ...mutation.card.tags,
+        ].join("\n")
+        const domain = this.getDomainSkillById(mutation.sources[0].skillId)?.domain
+        if (!domain) throw new Error("Card provenance Skill not found")
+        this.knowledgeRetriever.indexCard(
+          { id: cardId, versionId, domain, text },
+          mutation.embedding,
+        )
+      }
+      if (!this.completeKnowledgeSkillChange(lease.skillId, lease.generation, lease.leaseToken))
+        throw new Error("Card worker lease completion lost ownership")
+      return true
+    })()
+  }
+
+  commitDeletedSkillLease(lease: KnowledgeSkillLease) {
+    return this.sqlite.transaction(() => {
+      const owned = this.sqlite
+        .prepare(
+          "SELECT generation FROM knowledge_skill_queue WHERE skill_id=? AND status='processing' AND generation=? AND lease_generation=? AND lease_token=?",
+        )
+        .get(lease.skillId, lease.generation, lease.generation, lease.leaseToken)
+      if (!owned) {
+        this.completeKnowledgeSkillChange(lease.skillId, lease.generation, lease.leaseToken)
+        return false
+      }
+      const cards = this.sqlite
+        .prepare(
+          `SELECT c.id cardId,c.current_version_id versionId FROM cards c JOIN knowledge_card_skill_sources s ON s.card_version_id=c.current_version_id WHERE s.skill_id=?`,
+        )
+        .all(lease.skillId) as Array<{ cardId: string; versionId: string }>
+      for (const card of cards) {
+        this.sqlite
+          .prepare(
+            "DELETE FROM knowledge_card_skill_sources WHERE card_version_id=? AND skill_id=?",
+          )
+          .run(card.versionId, lease.skillId)
+        const support = this.sqlite
+          .prepare("SELECT 1 FROM knowledge_card_skill_sources WHERE card_version_id=? LIMIT 1")
+          .get(card.versionId)
+        if (!support)
+          this.sqlite
+            .prepare("UPDATE cards SET archived_at=? WHERE id=?")
+            .run(Date.now(), card.cardId)
+      }
+      this.knowledgeRetriever.removeSkill(lease.skillId)
+      if (!this.completeKnowledgeSkillChange(lease.skillId, lease.generation, lease.leaseToken))
+        throw new Error("Card worker lease completion lost ownership")
+      return true
     })()
   }
   retryKnowledgeSkillChange(

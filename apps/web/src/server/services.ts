@@ -6,6 +6,7 @@ import {
   pageInputSchema,
   reviewResultSchema,
   type DomainDistillResult,
+  type CardReconciliationResult,
   type PageInput,
   type ReviewResult,
 } from "@browser-distill/shared"
@@ -22,6 +23,7 @@ export interface ModelGateway {
   embedMany(values: string[]): Promise<number[][]>
   distill(prompt: string): Promise<DomainDistillResult>
   review(prompt: string): Promise<ReviewResult>
+  reconcile?(prompt: string): Promise<CardReconciliationResult>
 }
 export type DomainSkillChange = {
   skillId: string

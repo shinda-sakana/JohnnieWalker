@@ -139,6 +139,41 @@ export const domainDistillResultSchema = z
   })
   .strict()
 
+const cardContentSchema = knowledgeCardSchema.omit({
+  id: true,
+  favorite: true,
+  preference: true,
+  createdAt: true,
+})
+const supportingSkillSchema = z.object({
+  skillId: z.string().min(1),
+  skillVersionId: z.string().min(1),
+})
+export const cardReconciliationDecisionSchema = z.discriminatedUnion("operation", [
+  z.object({
+    operation: z.literal("create"),
+    card: cardContentSchema,
+    changeReason: z.string().min(1),
+    supportingSkills: z.array(supportingSkillSchema).min(1),
+  }),
+  z.object({
+    operation: z.literal("revise"),
+    cardId: z.string().min(1),
+    card: cardContentSchema,
+    changeReason: z.string().min(1),
+    supportingSkills: z.array(supportingSkillSchema).min(1),
+  }),
+  z.object({
+    operation: z.literal("archive"),
+    cardId: z.string().min(1),
+    reason: z.string().min(1),
+  }),
+  z.object({ operation: z.literal("unchanged"), reason: z.string().min(1) }),
+])
+export const cardReconciliationResultSchema = z
+  .object({ decisions: z.array(cardReconciliationDecisionSchema).min(1).max(12) })
+  .strict()
+
 export type PageInput = z.infer<typeof pageInputSchema>
 export type KnowledgeCard = z.infer<typeof knowledgeCardSchema>
 export type KnowledgeCardVersion = z.infer<typeof knowledgeCardVersionSchema>
@@ -148,6 +183,8 @@ export type Settings = z.infer<typeof settingsSchema>
 export type ReviewResult = z.infer<typeof reviewResultSchema>
 export type DomainDistillResult = z.infer<typeof domainDistillResultSchema>
 export type DomainSkillOperation = z.infer<typeof domainSkillOperationSchema>
+export type CardReconciliationDecision = z.infer<typeof cardReconciliationDecisionSchema>
+export type CardReconciliationResult = z.infer<typeof cardReconciliationResultSchema>
 
 export type SkillPrompt = { name: string; content: string }
 export type DomainSkillContext = {
