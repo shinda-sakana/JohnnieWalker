@@ -415,6 +415,20 @@ export class DistillDatabase {
       createdAt: new Date(row.created_at).toISOString(),
     }))
   }
+  listCardSources(cardId: string) {
+    return this.sqlite
+      .prepare(
+        `SELECT s.skill_id skillId,s.skill_version_id skillVersionId,d.name,d.domain
+         FROM cards c JOIN knowledge_card_skill_sources s ON s.card_version_id=c.current_version_id
+         JOIN domain_skills d ON d.id=s.skill_id WHERE c.id=? ORDER BY s.skill_id,s.skill_version_id`,
+      )
+      .all(cardId) as Array<{
+      skillId: string
+      skillVersionId: string
+      name: string
+      domain: string
+    }>
+  }
   addKnowledgeCardVersion(
     cardId: string,
     version: Omit<KnowledgeCardVersion, "id" | "cardId" | "parentVersionId" | "createdAt">,

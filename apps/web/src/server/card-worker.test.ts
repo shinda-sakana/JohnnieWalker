@@ -280,6 +280,113 @@ describe("card worker", () => {
     expect(prompt).toContain(seed.id)
   })
 
+  it("supplies complete current multi-Skill provenance for revision", async () => {
+    const { db, skill, version } = setup()
+    const other = db.applyDomainSkillVersion({
+      domain: skill.domain,
+      slug: "other-provenance",
+      name: "Other Provenance",
+      summary: "Other",
+      files: { "SKILL.md": "# Other provenance" },
+      sourceUrl: "https://example.com/other",
+      changeSummary: "create",
+    })
+    let phase = "create",
+      created = false,
+      prompt = ""
+    const worker = createCardWorker({
+      db,
+      model: {
+        reconcile: vi.fn(async value => {
+          prompt = value
+          if (phase === "create" && !created) {
+            created = true
+            return {
+              decisions: [
+                {
+                  operation: "create" as const,
+                  card: {
+                    title: "Shared provenance",
+                    summary: "Shared",
+                    keyPoints: ["Fact"],
+                    tags: [],
+                  },
+                  changeReason: "create",
+                  supportingSkills: [
+                    { skillId: skill.id, skillVersionId: version.id },
+                    { skillId: other.skill.id, skillVersionId: other.version!.id },
+                  ],
+                },
+              ],
+            }
+          }
+          if (phase === "create")
+            return { decisions: [{ operation: "unchanged" as const, reason: "other queue" }] }
+          return {
+            decisions: [
+              {
+                operation: "revise" as const,
+                cardId: db.listCards()[0].id,
+                card: { title: "Shared revised", summary: "Shared", keyPoints: ["Fact"], tags: [] },
+                changeReason: "revise",
+                supportingSkills: [
+                  {
+                    skillId: skill.id,
+                    skillVersionId: db.getDomainSkillById(skill.id)!.currentVersionId,
+                  },
+                  { skillId: other.skill.id, skillVersionId: other.version!.id },
+                ],
+              },
+            ],
+          }
+        }),
+        embedMany: vi.fn(async (values: string[]) => values.map(() => [1, 0])),
+      },
+      embeddingModel: "test",
+    })
+    await worker.runOne()
+    await worker.runOne()
+    phase = "revise"
+    const updated = db.applyDomainSkillVersion({
+      domain: skill.domain,
+      slug: skill.slug,
+      name: skill.name,
+      summary: skill.summary,
+      files: { "SKILL.md": "# Persisted fact updated" },
+      sourceUrl: "https://example.com/update",
+      changeSummary: "update",
+    })
+    await worker.runOne()
+    expect(prompt).toContain(`${skill.id} / ${version.id}`)
+    expect(prompt).toContain(`${other.skill.id} / ${other.version!.id}`)
+    expect(prompt).toContain("Other Provenance")
+    expect(db.listCardSources(db.listCards()[0].id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ skillId: skill.id, skillVersionId: updated.version!.id }),
+        expect.objectContaining({ skillId: other.skill.id, skillVersionId: other.version!.id }),
+      ]),
+    )
+  })
+
+  it("maps non-default similarity settings to retriever option names", async () => {
+    const { db } = setup()
+    db.getCardSettings = () => ({ similarityThreshold: 0.55, topK: 3 })
+    const original = db.knowledgeRetriever.findSimilarCards.bind(db.knowledgeRetriever)
+    const spy = vi.spyOn(db.knowledgeRetriever, "findSimilarCards").mockImplementation(original)
+    const worker = createCardWorker({
+      db,
+      model: {
+        reconcile: vi.fn(async () => ({
+          decisions: [{ operation: "unchanged" as const, reason: "none" }],
+        })),
+        embedMany: vi.fn(async (values: string[]) => values.map(() => [1, 0])),
+      },
+      embeddingModel: "test",
+    })
+    await worker.runOne()
+    expect(spy).toHaveBeenCalledWith([1, 0], { model: "test", threshold: 0.55, topK: 3 })
+  })
+
   it("rejects unsafe timing configuration", () => {
     const { db } = setup()
     const model = { reconcile: vi.fn(), embedMany: vi.fn() }

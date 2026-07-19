@@ -54,3 +54,12 @@ Task 5 commit: `feat: reconcile cards from queued skills` (the commit containing
 - Lease/retry durations are validated as finite positive safe bounded integers; exponential delay and retry timestamp arithmetic are clamped without a retry ceiling.
 
 Follow-up RED evidence included the idle/finally wake race leaving a pending row before dirty-wake handling. New focused tests cover archived retrieval exclusion, hallucinated targets, second-chunk-only similarity, legacy file migration, invalid timing configuration, and 40 accumulated attempts.
+
+## Provenance and authority follow-up
+
+- Similar-card prompt entries now include the candidate current version's complete persisted provenance (`skillId`, `skillVersionId`, name, and domain), loaded by the worker from the real DB.
+- Revision validation requires the complete still-supporting source set: non-trigger sources retain their exact persisted versions and the triggering Skill is replaced/added at the queued persisted target version. DB commit continues independently verifying every source version exists.
+- The prompt states that Preference Skills may affect only topic emphasis, detail, and expression; persisted Knowledge Skill facts remain authoritative on conflict and must never be rewritten for preference alignment.
+- Card settings are explicitly translated to retriever `{ threshold: similarityThreshold, topK }` options.
+
+RED evidence: prompt tests initially lacked both existing source IDs and the authority contract; the real worker gateway prompt lacked both persisted sources; the retriever spy received `similarityThreshold` instead of `threshold`. Focused GREEN: shared prompt 7/7 and worker 13/13.

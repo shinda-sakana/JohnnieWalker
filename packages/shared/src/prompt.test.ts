@@ -27,6 +27,20 @@ describe("prompt builders", () => {
           domain: "example.com",
           text: "Existing card",
           distance: 0.1,
+          existingSources: [
+            {
+              skillId: "skill-a",
+              skillVersionId: "version-a",
+              name: "Source A",
+              domain: "a.example",
+            },
+            {
+              skillId: "skill-b",
+              skillVersionId: "version-b",
+              name: "Source B",
+              domain: "b.example",
+            },
+          ],
         },
       ],
     })
@@ -35,6 +49,13 @@ describe("prompt builders", () => {
     expect(prompt).toContain("Prefer terse cards")
     expect(prompt).toContain("Include caveats")
     expect(prompt).toContain("create, revise, archive, or unchanged")
+    expect(prompt).toContain("skill-a / version-a")
+    expect(prompt).toContain("skill-b / version-b")
+    expect(prompt).toContain("complete set")
+    expect(prompt).toContain(
+      "Preference Skills may affect topic emphasis, level of detail, and expression only",
+    )
+    expect(prompt).toContain("persisted Knowledge Skill facts are authoritative")
   })
   it("explicitly prohibits knowledge card output", () => {
     expect(

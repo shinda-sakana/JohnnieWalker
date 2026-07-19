@@ -73,7 +73,8 @@ export function createCardWorker(deps: {
       for (const vector of vectors) {
         const matches = deps.db.knowledgeRetriever.findSimilarCards(vector, {
           model: deps.embeddingModel,
-          ...settings,
+          threshold: settings.similarityThreshold,
+          topK: settings.topK,
         })
         for (const match of matches) {
           const current = merged.get(match.cardId)
@@ -86,6 +87,7 @@ export function createCardWorker(deps: {
             left.distance - right.distance || left.cardId.localeCompare(right.cardId),
         )
         .slice(0, settings.topK)
+        .map(card => ({ ...card, existingSources: deps.db.listCardSources(card.cardId) }))
       const result = cardReconciliationResultSchema.parse(
         await deps.model.reconcile(
           buildCardReconciliationPrompt({
@@ -132,6 +134,25 @@ export function createCardWorker(deps: {
             expectedVersionId: candidateVersions.get(decision.cardId)!,
           })
         else {
+          if (decision.operation === "revise") {
+            const existing = similarCards.find(
+              card => card.cardId === decision.cardId,
+            )!.existingSources
+            const returned = new Set(
+              decision.supportingSkills.map(
+                source => `${source.skillId}\0${source.skillVersionId}`,
+              ),
+            )
+            const preserved = existing.every(source =>
+              source.skillId === skill.id
+                ? returned.has(`${skill.id}\0${version.id}`)
+                : returned.has(`${source.skillId}\0${source.skillVersionId}`),
+            )
+            if (!preserved || !returned.has(`${skill.id}\0${version.id}`))
+              throw new Error(
+                "Revision supportingSkills must preserve complete provenance and include the triggering Skill",
+              )
+          }
           const vector = cardVectors[vectorIndex++]
           if (!vector) throw new Error("Card embedding result count mismatch")
           mutations.push({
