@@ -488,8 +488,15 @@ select {
   grid-column: 1 / -1;
   border-color: #c98b80;
 }
-.danger-zone .settings-field {
-  max-width: 480px;
+.danger-controls {
+  display: grid;
+  grid-template-columns: minmax(240px, 480px) auto;
+  gap: 10px;
+  align-items: end;
+  margin-top: 22px;
+}
+.danger-controls .settings-field {
+  margin-top: 0;
 }
 .danger-button {
   width: fit-content;
@@ -554,7 +561,7 @@ select {
     monospace;
   overflow-wrap: anywhere;
 }
-.skill-catalog button {
+.skill-catalog > section button {
   width: 100%;
   min-height: 0;
   display: grid;
@@ -564,11 +571,11 @@ select {
   background: transparent;
   border-color: transparent;
 }
-.skill-catalog button strong {
+.skill-catalog > section button strong {
   font-size: 12px;
   line-height: 1.35;
 }
-.skill-catalog button small {
+.skill-catalog > section button small {
   display: -webkit-box;
   overflow: hidden;
   color: var(--faint);
@@ -577,7 +584,7 @@ select {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.skill-catalog button.selected {
+.skill-catalog > section button.selected {
   color: var(--accent-dark);
   background: var(--surface);
   border-color: var(--line);
@@ -1601,6 +1608,12 @@ select {
     flex-direction: column;
   }
   .settings-actions .primary {
+    width: 100%;
+  }
+  .danger-controls {
+    grid-template-columns: 1fr;
+  }
+  .danger-controls .danger-button {
     width: 100%;
   }
 }

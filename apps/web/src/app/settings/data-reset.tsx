@@ -35,27 +35,29 @@ export function DataReset() {
           </p>
         </div>
       </header>
-      <div className="settings-field">
-        <label htmlFor="clear-confirmation">输入 CLEAR ALL DATA 确认</label>
-        <input
-          id="clear-confirmation"
-          value={confirmation}
-          onChange={event => setConfirmation(event.target.value)}
-          autoComplete="off"
-        />
+      <div className="danger-controls">
+        <div className="settings-field">
+          <label htmlFor="clear-confirmation">输入 CLEAR ALL DATA 确认</label>
+          <input
+            id="clear-confirmation"
+            value={confirmation}
+            onChange={event => setConfirmation(event.target.value)}
+            autoComplete="off"
+          />
+        </div>
+        <button
+          className="danger-button"
+          disabled={!canClearAllData(confirmation) || busy}
+          onClick={clear}
+        >
+          {busy ? "正在清除…" : "清除所有数据"}
+        </button>
       </div>
       {status && (
         <p className="error" role="alert">
           {status}
         </p>
       )}
-      <button
-        className="danger-button"
-        disabled={!canClearAllData(confirmation) || busy}
-        onClick={clear}
-      >
-        {busy ? "正在清除…" : "清除所有数据"}
-      </button>
     </section>
   )
 }
