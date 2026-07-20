@@ -64,12 +64,19 @@ export function buildExplorationReplay(
 export function explorationStateAt(replay: ExplorationReplay, requestedStep: number) {
   const step = Math.max(0, Math.min(Math.trunc(requestedStep) || 0, replay.steps.length))
   const lookup = new Map(replay.nodes.map(node => [node.id, node]))
+  const children = new Map<string, ExplorationNode[]>()
+  for (const node of replay.nodes) {
+    if (!node.parentId) continue
+    const siblings = children.get(node.parentId) ?? []
+    siblings.push(node)
+    children.set(node.parentId, siblings)
+  }
   const state = new Map<
     string,
     Omit<VisibleExplorationNode, keyof ExplorationNode | "depth" | "current">
   >()
   const currentIds = new Set<string>()
-  const reveal = (id: string, at: number, direct: boolean, type: string) => {
+  const reveal = (id: string, at: number, direct: boolean, type: string, readThrough = false) => {
     const node = lookup.get(id)
     if (node?.parentId) reveal(node.parentId, at, false, type)
     const previous = state.get(id)
@@ -77,17 +84,26 @@ export function explorationStateAt(replay: ExplorationReplay, requestedStep: num
       visits: (previous?.visits ?? 0) + (direct ? 1 : 0),
       firstStep: previous?.firstStep ?? at,
       exposed: true,
-      read: previous?.read || (direct && type === "read_content"),
+      read: previous?.read || ((direct || readThrough) && type === "read_content"),
       searchHit: previous?.searchHit || (direct && type === "search_snapshot"),
       evidence: previous?.evidence || (direct && type === "finish_reading"),
     })
     if (at === step && (direct || !previous)) currentIds.add(id)
   }
+  const revealReadSubtree = (id: string, at: number) => {
+    for (const child of children.get(id) ?? []) {
+      reveal(child.id, at, false, "read_content", true)
+      revealReadSubtree(child.id, at)
+    }
+  }
 
   if (replay.rootId) reveal(replay.rootId, 0, false, "root")
   for (let index = 0; index < step; index++) {
     const item = replay.steps[index]
-    for (const id of item.nodeIds) reveal(id, index + 1, true, item.event.type)
+    for (const id of item.nodeIds) {
+      reveal(id, index + 1, true, item.event.type)
+      if (item.event.type === "read_content") revealReadSubtree(id, index + 1)
+    }
   }
 
   const unknownIds = [...state.keys()].filter(id => !lookup.has(id))

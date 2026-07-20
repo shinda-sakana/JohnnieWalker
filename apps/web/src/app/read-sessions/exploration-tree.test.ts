@@ -77,6 +77,27 @@ describe("document exploration replay", () => {
     })
   })
 
+  it("reveals the exact snapshot DOM subtree returned by read_content", () => {
+    const replay = buildExplorationReplay(nodes, [
+      {
+        id: 1,
+        type: "read_content",
+        input: { nodeId: "main" },
+        outputSummary: "Article\nEvidence",
+        nodeIds: ["main"],
+        characters: 16,
+        createdAt: 10,
+      },
+    ])
+
+    expect(explorationStateAt(replay, 1).nodes).toMatchObject([
+      { id: "root", childCount: 2 },
+      { id: "main", parentId: "root", read: true, visits: 1 },
+      { id: "paragraph", parentId: "main", read: true, visits: 0 },
+    ])
+    expect(explorationStateAt(replay, 1).nodes.map(node => node.id)).not.toContain("aside")
+  })
+
   it("keeps explicit missing node IDs under a stable unknown branch", () => {
     const replay = buildExplorationReplay(nodes, [
       {
