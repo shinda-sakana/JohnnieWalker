@@ -381,7 +381,9 @@ describe("card worker", () => {
                   ],
                 },
         ),
-        embedMany: vi.fn(async (values: string[]) => values.map(() => [1, 0])),
+        embedMany: vi.fn(async (values: string[]) =>
+          values.map(value => (value.includes("Extra") ? [-1, 0] : [1, 0])),
+        ),
       },
       embeddingModel: "test",
     })
@@ -411,7 +413,7 @@ describe("card worker", () => {
     expect(db.listKnowledgeSkillQueue().find(task => task.skillId === skill.id)).toMatchObject({
       status: "retry_wait",
       lastError:
-        "Revision supportingSkills must exactly equal existing non-trigger support plus the triggering Skill version",
+        "Revision supportingSkills must preserve existing support and cite only the triggering or retrieved Skill versions",
     })
   })
 

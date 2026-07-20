@@ -26,6 +26,14 @@ export type CardCandidate = {
   text: string
   distance: number
 }
+export type KnowledgeCandidate = {
+  chunkId: string
+  skillId: string
+  versionId: string
+  path: string
+  text: string
+  distance: number
+}
 
 export type CardSearchResult = CardCandidate[] & {
   status: "ready" | "stale"
@@ -470,5 +478,54 @@ export class KnowledgeRetriever {
         topK,
       ) as CardCandidate[]
     return searchResult(rows, "ready")
+  }
+
+  findSimilarKnowledge(
+    vector: number[],
+    options: { model?: string; threshold?: number; topK?: number; excludeSkillId?: string } = {},
+  ): KnowledgeCandidate[] {
+    validateVector(vector)
+    const threshold = options.threshold ?? DEFAULT_SIMILARITY_THRESHOLD
+    const topK = options.topK ?? DEFAULT_SIMILARITY_TOP_K
+    cosineDistanceLimit(threshold)
+    if (!Number.isInteger(topK) || topK < 1 || topK > 50)
+      throw new Error("Top-K must be an integer between 1 and 50")
+    const config = this.config()
+    if (
+      !config ||
+      (options.model && config.model !== options.model) ||
+      config.dimensions !== vector.length
+    )
+      return []
+    this.cleanupStalePhysicalRows()
+    const excludedChunks = options.excludeSkillId
+      ? (
+          this.sqlite
+            .prepare("SELECT COUNT(*) count FROM knowledge_skill_embedding_items WHERE skill_id=?")
+            .get(options.excludeSkillId) as { count: number }
+        ).count
+      : 0
+    const candidateK = topK + excludedChunks
+    return this.sqlite
+      .prepare(
+        `SELECT i.chunk_id chunkId,i.skill_id skillId,i.version_id versionId,i.source_path path,i.text,v.distance
+       FROM knowledge_skill_vectors v
+       JOIN knowledge_skill_embedding_items i ON i.rowid=v.rowid
+       JOIN knowledge_embedding_metadata m ON m.source_type='skill' AND m.source_id=i.skill_id
+         AND m.source_version_id=i.version_id AND m.source_path=i.source_path AND m.chunk_index=i.chunk_index
+       WHERE v.embedding MATCH ? AND v.distance <= ? AND k = ? AND m.stale=0
+         AND m.embedding_model=? AND m.dimensions=? AND (? IS NULL OR i.skill_id<>?)
+       ORDER BY v.distance ASC LIMIT ?`,
+      )
+      .all(
+        float32(vector),
+        cosineDistanceLimit(threshold),
+        candidateK,
+        options.model ?? config.model,
+        vector.length,
+        options.excludeSkillId ?? null,
+        options.excludeSkillId ?? null,
+        topK,
+      ) as KnowledgeCandidate[]
   }
 }

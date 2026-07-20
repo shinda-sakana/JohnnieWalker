@@ -93,7 +93,7 @@ describe("prompt builders", () => {
   it("includes feedback in a review prompt", () => {
     const prompt = buildReviewPrompt(
       [{ cardTitle: "Caching", signal: "like" }],
-      "Current preferences",
+      [{ name: "Current", content: "Current preferences" }],
     )
     expect(prompt).toContain("Caching")
     expect(prompt).toContain("like")

@@ -423,6 +423,79 @@ select {
   border-radius: 6px;
   font-size: 10px;
 }
+.card-toolbar,
+.card-filters,
+.card-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.card-toolbar {
+  justify-content: space-between;
+}
+.card-filters button,
+.card-feedback button {
+  min-height: 34px;
+  padding: 6px 10px;
+  background: var(--surface);
+}
+.card-filters button.active,
+.card-feedback button.active {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.card-feedback button.danger {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.card-feedback {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.card-queue-status {
+  color: var(--muted);
+}
+.card-history {
+  margin-top: 14px;
+  padding: 14px;
+  background: var(--surface-muted);
+  border-radius: 10px;
+}
+.card-history h3 {
+  margin: 10px 0 6px;
+  font-size: 11px;
+}
+.card-history ul,
+.card-history ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+.card-history li {
+  font-size: 11px;
+}
+.card-history li small,
+.card-history li time {
+  display: block;
+  color: var(--faint);
+  font-size: 10px;
+}
+.danger-zone {
+  border-color: #c98b80;
+}
+.danger-button {
+  width: fit-content;
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+.danger-button:disabled {
+  opacity: 0.45;
+}
 
 /* Knowledge Skills: catalog / files / document, with controlled internal scroll. */
 .skill-workspace {
@@ -667,7 +740,7 @@ select {
   min-height: 460px;
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid var(--line);
   border-radius: 12px;
 }
@@ -730,9 +803,17 @@ select {
 }
 .document-pane {
   min-width: 0;
+  min-height: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--surface);
+}
+.skill-main {
+  min-width: 0;
+  min-height: 0;
+}
+.skill-domain-filter {
+  margin-bottom: 12px;
 }
 .document-pane > header {
   min-height: 48px;

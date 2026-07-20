@@ -370,6 +370,49 @@ describe("local knowledge retrieval", () => {
     expect(retriever.removeSkill("skill")).toBe(0)
   })
 
+  it("retrieves related knowledge globally without letting the triggering Skill consume Top-K", () => {
+    const retriever = createRetriever()
+    retriever.indexSkill(
+      {
+        id: "trigger-version",
+        skillId: "trigger",
+        files: { "SKILL.md": "Trigger one\n\nTrigger two" },
+        contentHash: "trigger-hash",
+      },
+      {
+        model: "embedding",
+        vectors: [
+          [1, 0],
+          [1, 0],
+        ],
+      },
+    )
+    retriever.indexSkill(
+      {
+        id: "related-version",
+        skillId: "related-cross-domain",
+        files: { "SKILL.md": "Related knowledge" },
+        contentHash: "related-hash",
+      },
+      { model: "embedding", vectors: [[0.99, 0.1]] },
+    )
+
+    expect(
+      retriever.findSimilarKnowledge([1, 0], {
+        model: "embedding",
+        threshold: 0.8,
+        topK: 1,
+        excludeSkillId: "trigger",
+      }),
+    ).toMatchObject([
+      {
+        skillId: "related-cross-domain",
+        versionId: "related-version",
+        path: "SKILL.md",
+      },
+    ])
+  })
+
   it("accepts only a complete current-model deterministic Skill index", () => {
     const database = new Database(":memory:")
     databases.push(database)

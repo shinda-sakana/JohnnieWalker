@@ -7,6 +7,29 @@ import Database from "better-sqlite3"
 import { createDatabase, DistillDatabase } from "./index"
 
 describe("DistillDatabase", () => {
+  it("keeps favorite independent and records only explicit preference changes for learning", () => {
+    const db = createDatabase(":memory:")
+    const job = db.createJob({
+      title: "Feedback",
+      url: "https://example.com/feedback",
+      content: "A sufficiently long feedback fixture body.",
+    })
+    const [card] = db.completeJob(job.id, [
+      { title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] },
+    ])
+
+    db.updateFeedback(card.id, { favorite: true })
+    db.updateFeedback(card.id, { preference: "like" })
+    const updated = db.updateFeedback(card.id, { preference: "dislike" })
+
+    expect(updated).toMatchObject({ favorite: true, preference: "dislike" })
+    expect(db.getFeedbackSince(0).map(event => event.signal)).toEqual([
+      "favorite",
+      "like",
+      "dislike",
+    ])
+    db.close()
+  })
   let db: DistillDatabase
   beforeEach(() => {
     db = createDatabase(":memory:")
@@ -26,6 +49,64 @@ describe("DistillDatabase", () => {
     db.updateFeedback(card.id, { preference: "dislike", favorite: true })
     expect(db.listCards()[0]).toMatchObject({ preference: "dislike", favorite: true })
     expect(db.getFeedbackSince(0).map(item => item.signal)).toEqual(["like", "dislike", "favorite"])
+  })
+
+  it("clears business data while preserving settings", () => {
+    db.updateSettings({
+      autoReviewEnabled: false,
+      reviewIntervalMinutes: 120,
+      similarityThreshold: 0.9,
+      topK: 8,
+    })
+    db.createSkill("Preference", "Prefer examples")
+    db.applyDomainSkillVersion({
+      domain: "example.com",
+      slug: "knowledge",
+      name: "Knowledge",
+      summary: "Summary",
+      files: { "SKILL.md": "# Knowledge" },
+      sourceUrl: "https://example.com",
+      changeSummary: "Created",
+    })
+    const job = db.createJob({
+      title: "Page",
+      url: "https://example.com",
+      content: "A sufficiently long body.",
+    })
+    db.completeJob(job.id, [{ title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] }])
+    const knowledge = db.listDomainSkills("example.com")[0]
+    const knowledgeVersion = db.getDomainSkillVersion(knowledge.id, knowledge.currentVersionId)!
+    db.knowledgeRetriever.indexSkill(knowledgeVersion, {
+      model: "embedding",
+      vectors: [[1, 0]],
+    })
+
+    db.clearBusinessData()
+
+    expect(db.listCards()).toEqual([])
+    expect(db.listSkills()).toEqual([])
+    expect(db.listDomainSkills()).toEqual([])
+    expect(db.getSettings()).toEqual({
+      autoReviewEnabled: false,
+      reviewIntervalMinutes: 120,
+      similarityThreshold: 0.9,
+      topK: 8,
+    })
+    const next = db.applyDomainSkillVersion({
+      domain: "after.example",
+      slug: "knowledge",
+      name: "Knowledge after clear",
+      summary: "Summary",
+      files: { "SKILL.md": "# Fresh knowledge" },
+      sourceUrl: "https://after.example",
+      changeSummary: "Created",
+    })
+    expect(() =>
+      db.knowledgeRetriever.indexSkill(next.version!, {
+        model: "embedding",
+        vectors: [[1, 0]],
+      }),
+    ).not.toThrow()
   })
 
   it("reopens a legacy file with nullable card jobs without losing provenance", () => {
@@ -82,7 +163,12 @@ describe("DistillDatabase", () => {
   })
 
   it("creates default settings and versioned skills", () => {
-    expect(db.getSettings()).toEqual({ autoReviewEnabled: true, reviewIntervalMinutes: 60 })
+    expect(db.getSettings()).toEqual({
+      autoReviewEnabled: true,
+      reviewIntervalMinutes: 60,
+      similarityThreshold: 0.82,
+      topK: 5,
+    })
     const skill = db.createSkill("Interests", "Prefer systems topics", true, "manual")
     db.addSkillVersion(skill.id, "Prefer databases", "review")
     expect(db.listSkills()[0].versions).toHaveLength(2)

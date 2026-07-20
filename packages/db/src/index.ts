@@ -496,13 +496,63 @@ export class DistillDatabase {
     return {
       autoReviewEnabled: Boolean(r.auto_review_enabled),
       reviewIntervalMinutes: r.review_interval_minutes,
+      similarityThreshold: r.card_similarity_threshold,
+      topK: r.card_similarity_top_k,
     }
   }
   updateSettings(settings: Settings) {
     this.sqlite
-      .prepare("UPDATE settings SET auto_review_enabled=?, review_interval_minutes=? WHERE id=1")
-      .run(settings.autoReviewEnabled ? 1 : 0, settings.reviewIntervalMinutes)
+      .prepare(
+        "UPDATE settings SET auto_review_enabled=?, review_interval_minutes=?, card_similarity_threshold=?, card_similarity_top_k=? WHERE id=1",
+      )
+      .run(
+        settings.autoReviewEnabled ? 1 : 0,
+        settings.reviewIntervalMinutes,
+        settings.similarityThreshold,
+        settings.topK,
+      )
     return settings
+  }
+
+  clearBusinessData() {
+    this.sqlite.transaction(() => {
+      const hasVectors = Boolean(
+        this.sqlite
+          .prepare("SELECT 1 FROM sqlite_master WHERE name='knowledge_card_vectors'")
+          .get(),
+      )
+      if (hasVectors) {
+        this.sqlite.exec(`
+          DROP TABLE knowledge_card_vectors;
+          DROP TABLE knowledge_skill_vectors;
+        `)
+      }
+      for (const table of [
+        "knowledge_card_embedding_items",
+        "knowledge_skill_embedding_items",
+        "knowledge_embedding_metadata",
+        "knowledge_vector_config",
+        "knowledge_card_skill_sources",
+        "feedback_events",
+        "knowledge_card_versions",
+        "cards",
+        "knowledge_skill_queue",
+        "reviews",
+        "skill_versions",
+        "skills",
+        "domain_distill_runs",
+        "domain_skill_versions",
+        "domain_skills",
+        "document_agent_messages",
+        "document_read_events",
+        "document_read_sessions",
+        "document_snapshot_chunks",
+        "document_snapshots",
+        "jobs",
+        "pages",
+      ])
+        this.sqlite.prepare(`DELETE FROM ${table}`).run()
+    })()
   }
   getCardSettings(): CardSettings {
     const row = this.sqlite
@@ -841,7 +891,9 @@ export class DistillDatabase {
   }
   lastSuccessfulFeedbackId() {
     const r = this.sqlite
-      .prepare("SELECT MAX(feedback_through) value FROM reviews WHERE status='succeeded'")
+      .prepare(
+        "SELECT MAX(feedback_through) value FROM reviews WHERE status IN ('succeeded','skipped')",
+      )
       .get() as any
     return r.value ?? 0
   }

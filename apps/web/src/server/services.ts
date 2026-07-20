@@ -157,16 +157,23 @@ export function createServices(
           return { status: "skipped" as const, reason: "No new feedback" }
         }
         try {
-          const current = db.activeSkills()[0]?.content ?? ""
+          const preferences = db.activeSkills()
+          const learningFeedback = feedback.filter(
+            item => item.signal === "like" || item.signal === "dislike",
+          )
+          if (!learningFeedback.length) {
+            db.finishReview(reviewId, "skipped")
+            return { status: "skipped" as const, reason: "No new preference feedback" }
+          }
           const result = reviewResultSchema.parse(
             await model.review(
               buildReviewPrompt(
-                feedback.map(f => ({ cardTitle: f.cardTitle, signal: f.signal })),
-                current,
+                learningFeedback.map(f => ({ cardTitle: f.cardTitle, signal: f.signal })),
+                preferences.map(skill => ({ name: skill.name, content: skill.content })),
               ),
             ),
           )
-          const existing = db.listSkills()[0]
+          const existing = db.listSkills().find(skill => skill.name === result.skillName)
           if (existing) db.addSkillVersion(existing.id, result.content, result.rationale)
           else db.createSkill(result.skillName, result.content, true, result.rationale)
           db.finishReview(reviewId, "succeeded")

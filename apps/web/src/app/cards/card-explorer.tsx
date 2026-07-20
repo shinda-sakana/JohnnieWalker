@@ -1,0 +1,201 @@
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
+
+type Card = {
+  id: string
+  title: string
+  summary: string
+  keyPoints: string[]
+  tags: string[]
+  favorite: boolean
+  preference: "like" | "dislike" | null
+  versions: Array<{ id: string; changeReason: string; createdAt: string }>
+  sources: Array<{ skillId: string; skillVersionId: string; name: string; domain: string }>
+}
+type Filter = "all" | "favorites" | "liked" | "disliked"
+type CardSnapshot = {
+  queue: { total: number; pending: number; processing: number; retryWait: number }
+  currentSkill: { id: string; name: string } | null
+}
+
+export function filterCards<T extends Pick<Card, "favorite" | "preference">>(
+  cards: T[],
+  filter: Filter,
+) {
+  if (filter === "favorites") return cards.filter(card => card.favorite)
+  if (filter === "liked") return cards.filter(card => card.preference === "like")
+  if (filter === "disliked") return cards.filter(card => card.preference === "dislike")
+  return cards
+}
+
+export function toggleExpanded(current: Set<string>, id: string) {
+  const next = new Set(current)
+  next.has(id) ? next.delete(id) : next.add(id)
+  return next
+}
+
+export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
+  const [cards, setCards] = useState(initialCards)
+  const [filter, setFilter] = useState<Filter>("all")
+  const [expanded, setExpanded] = useState(new Set<string>())
+  const [snapshot, setSnapshot] = useState<CardSnapshot | null>(null)
+  const [error, setError] = useState("")
+
+  async function refresh() {
+    const response = await fetch("/api/cards")
+    const body = await response.json()
+    if (!response.ok) throw new Error(body.error ?? "读取知识卡片失败")
+    setCards(body.cards)
+  }
+
+  useEffect(() => {
+    const source = new EventSource("/api/knowledge-cards/events")
+    source.addEventListener("snapshot", event => {
+      setSnapshot(JSON.parse((event as MessageEvent).data))
+      void refresh().catch(cause => setError(cause instanceof Error ? cause.message : "刷新失败"))
+    })
+    source.onerror = () => setError("实时连接暂时中断，正在自动重连")
+    return () => source.close()
+  }, [])
+
+  async function feedback(
+    card: Card,
+    patch: { favorite?: boolean; preference?: Card["preference"] },
+  ) {
+    setError("")
+    const response = await fetch(`/api/cards/${card.id}/feedback`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    })
+    const body = await response.json()
+    if (!response.ok) return setError(body.error ?? "保存反馈失败")
+    setCards(current =>
+      current.map(item => (item.id === card.id ? { ...item, ...body.card } : item)),
+    )
+  }
+
+  const visible = useMemo(() => filterCards(cards, filter), [cards, filter])
+  return (
+    <>
+      <div className="card-toolbar">
+        <div className="card-filters">
+          {(["all", "favorites", "liked", "disliked"] as Filter[]).map(value => (
+            <button
+              className={filter === value ? "active" : ""}
+              onClick={() => setFilter(value)}
+              key={value}
+            >
+              {{ all: "全部", favorites: "已收藏", liked: "点赞", disliked: "点踩" }[value]}
+            </button>
+          ))}
+        </div>
+        {snapshot && (
+          <small className="card-queue-status">
+            {snapshot.queue.total
+              ? `待处理 ${snapshot.queue.pending} · 处理中 ${snapshot.queue.processing} · 重试 ${snapshot.queue.retryWait}${snapshot.currentSkill ? ` · ${snapshot.currentSkill.name}` : ""}`
+              : "知识卡片已同步"}
+          </small>
+        )}
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {visible.length ? (
+        <div className="knowledge-masonry">
+          {visible.map(card => (
+            <article className="knowledge-card" key={card.id}>
+              <header>
+                <h2>{card.title}</h2>
+                {card.favorite && <span className="favorite-label">已收藏</span>}
+              </header>
+              <p className="card-summary">{card.summary}</p>
+              {!!card.keyPoints.length && (
+                <section className="card-points">
+                  <h3>关键要点</h3>
+                  <ul>
+                    {card.keyPoints.map(point => (
+                      <li key={point}>{point}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              <div className="card-feedback">
+                <button
+                  className={card.preference === "like" ? "active" : ""}
+                  onClick={() =>
+                    feedback(card, { preference: card.preference === "like" ? null : "like" })
+                  }
+                >
+                  赞
+                </button>
+                <button
+                  className={card.preference === "dislike" ? "active danger" : ""}
+                  onClick={() =>
+                    feedback(card, { preference: card.preference === "dislike" ? null : "dislike" })
+                  }
+                >
+                  踩
+                </button>
+                <button
+                  className={card.favorite ? "active" : ""}
+                  onClick={() => feedback(card, { favorite: !card.favorite })}
+                >
+                  {card.favorite ? "取消收藏" : "收藏"}
+                </button>
+                <button onClick={() => setExpanded(current => toggleExpanded(current, card.id))}>
+                  {expanded.has(card.id) ? "收起详情" : "版本与来源"}
+                </button>
+              </div>
+              {expanded.has(card.id) && (
+                <section className="card-history">
+                  <h3>来源 Skills</h3>
+                  {card.sources.length ? (
+                    <ul>
+                      {card.sources.map(source => (
+                        <li key={`${source.skillId}:${source.skillVersionId}`}>
+                          <a
+                            href={`/knowledge-skills?domain=${encodeURIComponent(source.domain)}&skill=${encodeURIComponent(source.skillId)}`}
+                          >
+                            {source.name}
+                          </a>
+                          <small>{source.domain}</small>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>旧卡片尚未建立 Skill 来源。</p>
+                  )}
+                  <h3>版本历史</h3>
+                  <ol>
+                    {[...card.versions].reverse().map(version => (
+                      <li key={version.id}>
+                        <span>{version.changeReason}</span>
+                        <time>{new Date(version.createdAt).toLocaleString()}</time>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+              <footer>
+                <div className="card-tags">
+                  {card.tags.map(tag => (
+                    <span key={tag}>{tag}</span>
+                  ))}
+                </div>
+              </footer>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="empty-state">
+          <strong>没有匹配的知识卡片</strong>
+          <p>等待知识 Skill 变更，或切换筛选条件。</p>
+        </div>
+      )}
+    </>
+  )
+}

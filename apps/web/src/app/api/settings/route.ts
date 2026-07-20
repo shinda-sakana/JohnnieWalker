@@ -22,6 +22,8 @@ export async function PATCH(request: Request) {
     const settings = runtime().db.updateSettings({
       autoReviewEnabled: input.autoReviewEnabled,
       reviewIntervalMinutes: input.reviewIntervalMinutes,
+      similarityThreshold: input.similarityThreshold,
+      topK: input.topK,
     })
     const model = writeModelConfig(undefined, {
       apiKey: input.apiKey || undefined,

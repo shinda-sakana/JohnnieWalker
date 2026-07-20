@@ -5,6 +5,8 @@ import {
   defaultDocument,
   prepareMarkdownReferences,
   resolveSkillDocumentLink,
+  filterSkillsByDomain,
+  selectSkillForDomain,
 } from "./skill-browser"
 
 describe("knowledge Skill package browser", () => {
@@ -54,5 +56,16 @@ describe("knowledge Skill package browser", () => {
     )
     expect(resolveSkillDocumentLink("../../secret.md", "SKILL.md", files)).toBeNull()
     expect(resolveSkillDocumentLink("https://example.com/a.md", "SKILL.md", files)).toBeNull()
+  })
+
+  it("filters by domain and falls back to the first matching Skill", () => {
+    const skills = [
+      { id: "a", domain: "a.example" },
+      { id: "b", domain: "b.example" },
+    ]
+    expect(filterSkillsByDomain(skills, "all").map(item => item.id)).toEqual(["a", "b"])
+    expect(filterSkillsByDomain(skills, "b.example").map(item => item.id)).toEqual(["b"])
+    expect(selectSkillForDomain(skills, "b.example", "a")).toBe("b")
+    expect(selectSkillForDomain(skills, "all", "a")).toBe("a")
   })
 })

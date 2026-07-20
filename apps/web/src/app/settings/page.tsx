@@ -1,10 +1,13 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { DataReset } from "./data-reset"
 
 type SettingsResponse = {
   autoReviewEnabled: boolean
   reviewIntervalMinutes: number
+  similarityThreshold: number
+  topK: number
   apiKeyConfigured: boolean
   apiKeyHint: string
   model: string
@@ -27,6 +30,8 @@ const modelOptions = [
 export default function Settings() {
   const [enabled, setEnabled] = useState(true)
   const [minutes, setMinutes] = useState(60)
+  const [similarityThreshold, setSimilarityThreshold] = useState(0.82)
+  const [topK, setTopK] = useState(5)
   const [model, setModel] = useState("deepseek-chat")
   const [customModel, setCustomModel] = useState("")
   const [baseURL, setBaseURL] = useState("https://api.deepseek.com")
@@ -48,6 +53,8 @@ export default function Settings() {
       .then(value => {
         setEnabled(value.autoReviewEnabled)
         setMinutes(value.reviewIntervalMinutes)
+        setSimilarityThreshold(value.similarityThreshold)
+        setTopK(value.topK)
         setModel(value.model)
         if (!modelOptions.some(option => option.id === value.model)) setCustomModel(value.model)
         setBaseURL(value.baseURL)
@@ -69,6 +76,8 @@ export default function Settings() {
         body: JSON.stringify({
           autoReviewEnabled: enabled,
           reviewIntervalMinutes: minutes,
+          similarityThreshold,
+          topK,
           model: customModel.trim() || model,
           baseURL,
           ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
@@ -190,9 +199,46 @@ export default function Settings() {
             </div>
           </section>
 
-          <section className="settings-section review-settings">
+          <section className="settings-section card-settings">
             <header>
               <span className="settings-index">02</span>
+              <div>
+                <h2>知识卡片检索</h2>
+                <p>控制相似卡片的匹配严格度和交给模型的候选数量。</p>
+              </div>
+            </header>
+            <div className="settings-field compact-field">
+              <label htmlFor="similarity-threshold">相似度阈值</label>
+              <input
+                id="similarity-threshold"
+                type="number"
+                min="0.01"
+                max="1"
+                step="0.01"
+                value={similarityThreshold}
+                onChange={event => setSimilarityThreshold(Number(event.target.value))}
+              />
+              <small>默认 0.82；越高越倾向新建卡片，越低越倾向修订已有卡片。</small>
+            </div>
+            <div className="settings-field compact-field">
+              <label htmlFor="similarity-top-k">候选 Top-K</label>
+              <input
+                id="similarity-top-k"
+                type="number"
+                min="1"
+                max="50"
+                value={topK}
+                onChange={event => setTopK(Number(event.target.value))}
+              />
+              <small>默认 5；限制单轮交给模型比较的相似卡片数量。</small>
+            </div>
+          </section>
+
+          <DataReset />
+
+          <section className="settings-section review-settings">
+            <header>
+              <span className="settings-index">03</span>
               <div>
                 <h2>自动复盘</h2>
                 <p>根据用户反馈定期沉淀个性化偏好 Skill。</p>

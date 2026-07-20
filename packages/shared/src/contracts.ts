@@ -57,6 +57,8 @@ export const feedbackPatchSchema = z
 export const settingsSchema = z.object({
   autoReviewEnabled: z.boolean(),
   reviewIntervalMinutes: z.number().int().min(1).max(10_080),
+  similarityThreshold: z.number().gt(0).max(1),
+  topK: z.number().int().min(1).max(50),
 })
 export const skillInputSchema = z.object({
   name: z.string().trim().min(1).max(100),

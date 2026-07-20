@@ -12,6 +12,8 @@ import {
   defaultDocument,
   prepareMarkdownReferences,
   resolveSkillDocumentLink,
+  filterSkillsByDomain,
+  selectSkillForDomain,
   type FileTreeNode,
 } from "./skill-browser"
 
@@ -231,6 +233,7 @@ function FileTree({
 }
 
 export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill[] }) {
+  const [domainFilter, setDomainFilter] = useState("all")
   const [selected, setSelected] = useState(initialSkills[0]?.id ?? "")
   const [version, setVersion] = useState(initialSkills[0]?.currentVersionId ?? "")
   const [compare, setCompare] = useState("")
@@ -247,6 +250,31 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
   const files = detail?.version.files ?? {}
   const tree = useMemo(() => buildFileTree(files), [files])
   const content = files[documentPath] ?? ""
+  const visibleSkills = useMemo(
+    () => filterSkillsByDomain(initialSkills, domainFilter),
+    [initialSkills, domainFilter],
+  )
+
+  useEffect(() => {
+    const query = new URLSearchParams(location.search)
+    const requestedDomain = query.get("domain") ?? "all"
+    const requestedSkill = query.get("skill") ?? selected
+    setDomainFilter(
+      requestedDomain === "all" || initialSkills.some(item => item.domain === requestedDomain)
+        ? requestedDomain
+        : "all",
+    )
+    const next = selectSkillForDomain(initialSkills, requestedDomain, requestedSkill)
+    if (next) choose(next)
+  }, [])
+
+  useEffect(() => {
+    if (!selected) return
+    const query = new URLSearchParams(location.search)
+    domainFilter === "all" ? query.delete("domain") : query.set("domain", domainFilter)
+    query.set("skill", selected)
+    history.replaceState(null, "", `${location.pathname}?${query}`)
+  }, [domainFilter, selected])
 
   useEffect(() => {
     if (!selected || !version) return
@@ -273,6 +301,11 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
     setSelected(id)
     setVersion(next?.currentVersionId ?? "")
     setCompare("")
+  }
+  function chooseDomain(domain: string) {
+    const next = selectSkillForDomain(initialSkills, domain, selected)
+    setDomainFilter(domain)
+    if (next !== selected) choose(next)
   }
   function openDocument(path: string) {
     if (files[path] === undefined) return
@@ -320,140 +353,159 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
     )
 
   return (
-    <div className="skill-workspace">
-      <aside className="skill-catalog">
-        <div className="pane-heading">
-          <span>Skills</span>
-          <small>{initialSkills.length}</small>
-        </div>
+    <>
+      <div className="session-filter-group domain-filter skill-domain-filter">
+        <button
+          className={domainFilter === "all" ? "active" : ""}
+          onClick={() => chooseDomain("all")}
+        >
+          全部域名
+        </button>
         {domains.map(domain => (
-          <section key={domain}>
-            <h2>{domain}</h2>
-            {initialSkills
-              .filter(item => item.domain === domain)
-              .map(item => (
-                <button
-                  className={selected === item.id ? "selected" : ""}
-                  onClick={() => choose(item.id)}
-                  key={item.id}
-                >
-                  <strong>{item.name}</strong>
-                  <small>{item.summary}</small>
-                </button>
-              ))}
-          </section>
+          <button
+            className={domainFilter === domain ? "active" : ""}
+            onClick={() => chooseDomain(domain)}
+            key={domain}
+          >
+            {domain}
+          </button>
         ))}
-      </aside>
-
-      <section className="skill-main">
-        {skill && (
-          <>
-            <header className="skill-header">
-              <div>
-                <span className="skill-path">
-                  {skill.domain} / {skill.slug}
-                </span>
-                <h2>{skill.name}</h2>
-                <p>{skill.summary}</p>
-              </div>
-              <button className="restore-button" onClick={restore}>
-                恢复此版本
-              </button>
-            </header>
-            <div className="skill-controls">
-              <div className="version-controls">
-                <SelectMenu
-                  label="查看版本"
-                  value={version}
-                  options={versionOptions}
-                  onChange={setVersion}
-                />
-                <SelectMenu
-                  label="对比版本"
-                  value={compare}
-                  options={compareOptions}
-                  onChange={setCompare}
-                />
-              </div>
-              <div className="view-switch" aria-label="文档查看模式">
-                {(["preview", "source", "diff"] as const).map(item => (
+      </div>
+      <div className="skill-workspace">
+        <aside className="skill-catalog">
+          <div className="pane-heading">
+            <span>Skills</span>
+            <small>{initialSkills.length}</small>
+          </div>
+          {[...new Set(visibleSkills.map(item => item.domain))].map(domain => (
+            <section key={domain}>
+              <h2>{domain}</h2>
+              {visibleSkills
+                .filter(item => item.domain === domain)
+                .map(item => (
                   <button
-                    className={mode === item ? "active" : ""}
-                    onClick={() => setMode(item)}
-                    key={item}
+                    className={selected === item.id ? "selected" : ""}
+                    onClick={() => choose(item.id)}
+                    key={item.id}
                   >
-                    {item === "preview" ? "预览" : item === "source" ? "源码" : "Diff"}
+                    <strong>{item.name}</strong>
+                    <small>{item.summary}</small>
                   </button>
                 ))}
-              </div>
-            </div>
-            {error && <p className="error">{error}</p>}
-            {detail && (
-              <div className="package-workspace">
-                <nav className="file-pane" aria-label="Skill 文件目录">
-                  <div className="pane-heading">
-                    <span>文件</span>
-                    <small>{Object.keys(files).length}</small>
-                  </div>
-                  <FileTree
-                    nodes={tree}
-                    selected={documentPath}
-                    expanded={expanded}
-                    onToggle={path =>
-                      setExpanded(current => {
-                        const next = new Set(current)
-                        next.has(path) ? next.delete(path) : next.add(path)
-                        return next
-                      })
-                    }
-                    onSelect={openDocument}
+            </section>
+          ))}
+        </aside>
+
+        <section className="skill-main">
+          {skill && (
+            <>
+              <header className="skill-header">
+                <div>
+                  <span className="skill-path">
+                    {skill.domain} / {skill.slug}
+                  </span>
+                  <h2>{skill.name}</h2>
+                  <p>{skill.summary}</p>
+                </div>
+                <button className="restore-button" onClick={restore}>
+                  恢复此版本
+                </button>
+              </header>
+              <div className="skill-controls">
+                <div className="version-controls">
+                  <SelectMenu
+                    label="查看版本"
+                    value={version}
+                    options={versionOptions}
+                    onChange={setVersion}
                   />
-                </nav>
-                <div className="document-pane" ref={documentTop}>
-                  <header>
-                    <span>当前文档</span>
-                    <code>{documentPath}</code>
-                  </header>
-                  <div className="document-scroll">
-                    {mode === "preview" && (
-                      <MarkdownDocument
-                        currentPath={documentPath}
-                        files={files}
-                        onOpen={openDocument}
-                      >
-                        {content}
-                      </MarkdownDocument>
-                    )}
-                    {mode === "source" && (
-                      <CodeMirror
-                        value={content}
-                        extensions={[markdown()]}
-                        editable={false}
-                        readOnly
-                        basicSetup={{
-                          lineNumbers: true,
-                          foldGutter: true,
-                          highlightActiveLine: false,
-                        }}
-                        theme="dark"
-                      />
-                    )}
-                    {mode === "diff" && <DiffView parts={detail.diff} />}
-                  </div>
+                  <SelectMenu
+                    label="对比版本"
+                    value={compare}
+                    options={compareOptions}
+                    onChange={setCompare}
+                  />
+                </div>
+                <div className="view-switch" aria-label="文档查看模式">
+                  {(["preview", "source", "diff"] as const).map(item => (
+                    <button
+                      className={mode === item ? "active" : ""}
+                      onClick={() => setMode(item)}
+                      key={item}
+                    >
+                      {item === "preview" ? "预览" : item === "source" ? "源码" : "Diff"}
+                    </button>
+                  ))}
                 </div>
               </div>
-            )}
-            {detail?.version.sourceUrl && (
-              <footer className="skill-source">
-                <span>来源</span>
-                <a href={detail.version.sourceUrl} target="_blank" rel="noreferrer">
-                  {detail.version.sourceUrl}
-                </a>
-              </footer>
-            )}
-          </>
-        )}
-      </section>
-    </div>
+              {error && <p className="error">{error}</p>}
+              {detail && (
+                <div className="package-workspace">
+                  <nav className="file-pane" aria-label="Skill 文件目录">
+                    <div className="pane-heading">
+                      <span>文件</span>
+                      <small>{Object.keys(files).length}</small>
+                    </div>
+                    <FileTree
+                      nodes={tree}
+                      selected={documentPath}
+                      expanded={expanded}
+                      onToggle={path =>
+                        setExpanded(current => {
+                          const next = new Set(current)
+                          next.has(path) ? next.delete(path) : next.add(path)
+                          return next
+                        })
+                      }
+                      onSelect={openDocument}
+                    />
+                  </nav>
+                  <div className="document-pane" ref={documentTop}>
+                    <header>
+                      <span>当前文档</span>
+                      <code>{documentPath}</code>
+                    </header>
+                    <div className="document-scroll">
+                      {mode === "preview" && (
+                        <MarkdownDocument
+                          currentPath={documentPath}
+                          files={files}
+                          onOpen={openDocument}
+                        >
+                          {content}
+                        </MarkdownDocument>
+                      )}
+                      {mode === "source" && (
+                        <CodeMirror
+                          value={content}
+                          extensions={[markdown()]}
+                          editable={false}
+                          readOnly
+                          basicSetup={{
+                            lineNumbers: true,
+                            foldGutter: true,
+                            highlightActiveLine: false,
+                          }}
+                          theme="dark"
+                        />
+                      )}
+                      {mode === "diff" && <DiffView parts={detail.diff} />}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {detail?.version.sourceUrl && (
+                <footer className="skill-source">
+                  <span>来源</span>
+                  <a href={detail.version.sourceUrl} target="_blank" rel="noreferrer">
+                    {detail.version.sourceUrl}
+                  </a>
+                </footer>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+    </>
   )
 }

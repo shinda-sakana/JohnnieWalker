@@ -74,6 +74,10 @@ export function createCardWorker(deps: {
         string,
         ReturnType<typeof deps.db.knowledgeRetriever.findSimilarCards>[number]
       >()
+      const relatedChunks = new Map<
+        string,
+        ReturnType<typeof deps.db.knowledgeRetriever.findSimilarKnowledge>[number]
+      >()
       for (const vector of vectors) {
         const matches = deps.db.knowledgeRetriever.findSimilarCards(vector, {
           model: deps.embeddingModel,
@@ -83,6 +87,15 @@ export function createCardWorker(deps: {
         for (const match of matches) {
           const current = merged.get(match.cardId)
           if (!current || match.distance < current.distance) merged.set(match.cardId, match)
+        }
+        for (const match of deps.db.knowledgeRetriever.findSimilarKnowledge(vector, {
+          model: deps.embeddingModel,
+          threshold: settings.similarityThreshold,
+          topK: settings.topK,
+          excludeSkillId: skill.id,
+        })) {
+          const current = relatedChunks.get(match.chunkId)
+          if (!current || match.distance < current.distance) relatedChunks.set(match.chunkId, match)
         }
       }
       const similarCards = [...merged.values()]
@@ -104,6 +117,16 @@ export function createCardWorker(deps: {
             },
             preferences: deps.db.activeSkills(),
             similarCards: [...similarCards],
+            relatedKnowledge: [...relatedChunks.values()]
+              .sort((left, right) => left.distance - right.distance)
+              .slice(0, settings.topK)
+              .map(item => ({
+                skillId: item.skillId,
+                skillVersionId: item.versionId,
+                path: item.path,
+                text: item.text,
+                distance: item.distance,
+              })),
           }),
         ),
       )
@@ -126,18 +149,24 @@ export function createCardWorker(deps: {
       let vectorIndex = 0
       const sourceKey = (source: { skillId: string; skillVersionId: string }) =>
         `${source.skillId}\0${source.skillVersionId}`
-      const exactSources = (
+      const validSources = (
         actual: Array<{ skillId: string; skillVersionId: string }>,
-        expected: Array<{ skillId: string; skillVersionId: string }>,
+        required: Array<{ skillId: string; skillVersionId: string }>,
+        allowed: Array<{ skillId: string; skillVersionId: string }>,
       ) => {
         const actualSet = new Set(actual.map(sourceKey)),
-          expectedSet = new Set(expected.map(sourceKey))
+          requiredSet = new Set(required.map(sourceKey)),
+          allowedSet = new Set(allowed.map(sourceKey))
         return (
           actualSet.size === actual.length &&
-          actualSet.size === expectedSet.size &&
-          [...actualSet].every(value => expectedSet.has(value))
+          [...requiredSet].every(value => actualSet.has(value)) &&
+          [...actualSet].every(value => allowedSet.has(value))
         )
       }
+      const retrievedSources = [...relatedChunks.values()].map(item => ({
+        skillId: item.skillId,
+        skillVersionId: item.versionId,
+      }))
       for (const decision of result.decisions) {
         if (decision.operation === "unchanged") continue
         if (
@@ -169,11 +198,16 @@ export function createCardWorker(deps: {
                   ...candidate!.existingSources.filter(source => source.skillId !== skill.id),
                   { skillId: skill.id, skillVersionId: version.id },
                 ]
-          if (!exactSources(decision.supportingSkills, expectedSources))
+          if (
+            !validSources(decision.supportingSkills, expectedSources, [
+              ...expectedSources,
+              ...retrievedSources,
+            ])
+          )
             throw new Error(
               decision.operation === "create"
                 ? "Create supportingSkills must equal the triggering Skill version"
-                : "Revision supportingSkills must exactly equal existing non-trigger support plus the triggering Skill version",
+                : "Revision supportingSkills must preserve existing support and cite only the triggering or retrieved Skill versions",
             )
           const vector = cardVectors[vectorIndex++]
           if (!vector) throw new Error("Card embedding result count mismatch")

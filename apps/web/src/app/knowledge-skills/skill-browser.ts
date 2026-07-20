@@ -49,6 +49,19 @@ export function ancestorDirectories(path: string) {
   return parts.map((_, index) => parts.slice(0, index + 1).join("/"))
 }
 
+export function filterSkillsByDomain<T extends { domain: string }>(skills: T[], domain: string) {
+  return domain === "all" ? skills : skills.filter(skill => skill.domain === domain)
+}
+
+export function selectSkillForDomain<T extends { id: string; domain: string }>(
+  skills: T[],
+  domain: string,
+  selected: string,
+) {
+  const visible = filterSkillsByDomain(skills, domain)
+  return visible.some(skill => skill.id === selected) ? selected : (visible[0]?.id ?? "")
+}
+
 const fencedReference = /```distill:ref\s*\n([^\n`]+)\s*\n```/g
 const linkedReference = /^[ \t]*(?:>[ \t]*)?\[distill:ref\]\(([^)\n]+)\)[ \t]*$/gm
 const quotedReference = /^[ \t]*>[ \t]*distill:ref[ \t]+(\S+\.md)[ \t]*$/gm
