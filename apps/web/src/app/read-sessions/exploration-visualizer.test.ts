@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { nextReplayStep } from "./exploration-visualizer"
+import { domNodeLabel, nextReplayStep } from "./exploration-visualizer"
 
 describe("exploration visualizer progress", () => {
   it("starts a different session at its final step", () => {
@@ -13,5 +13,19 @@ describe("exploration visualizer progress", () => {
 
   it("clamps a historical step when the event set shrinks", () => {
     expect(nextReplayStep(5, 8, 3, false)).toBe(3)
+  })
+
+  it("renders snapshot nodes as DOM element syntax", () => {
+    expect(
+      domNodeLabel({
+        id: "main",
+        tag: "main",
+        role: "article",
+        label: "Knowledge",
+        summary: "Text",
+        childCount: 1,
+      }),
+    ).toBe('<main role="article" aria-label="Knowledge">')
+    expect(domNodeLabel({ id: "p", tag: "p", summary: "Text", childCount: 0 })).toBe("<p>")
   })
 })

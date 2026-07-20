@@ -23,6 +23,16 @@ function nodeTitle(node: VisibleExplorationNode) {
   return node.label || node.role || node.tag || node.id
 }
 
+const attributeValue = (value: string) => value.replaceAll('"', "&quot;")
+
+export function domNodeLabel(node: ExplorationNode) {
+  const attributes = [
+    node.role ? `role="${attributeValue(node.role)}"` : "",
+    node.label ? `aria-label="${attributeValue(node.label)}"` : "",
+  ].filter(Boolean)
+  return `<${node.tag}${attributes.length ? ` ${attributes.join(" ")}` : ""}>`
+}
+
 function ExplorationBranch({
   node,
   childrenByParent,
@@ -36,26 +46,46 @@ function ExplorationBranch({
 }) {
   const children = childrenByParent.get(node.id) ?? []
   return (
-    <div className="exploration-branch">
+    <li className={`dom-tree-item${node.current ? " current" : ""}`}>
       <button
         type="button"
-        className={`exploration-node${node.current ? " current" : ""}${activeId === node.id ? " selected" : ""}`}
+        className={`dom-node-row${activeId === node.id ? " selected" : ""}`}
         onClick={() => onSelect(node.id)}
       >
-        <span className="exploration-node-type">
-          {node.role ?? node.tag}
-          {node.visits > 1 && <b>×{node.visits}</b>}
+        <span className="dom-disclosure" aria-hidden="true">
+          {children.length ? "▾" : "·"}
         </span>
-        <strong>{nodeTitle(node)}</strong>
-        {node.summary && <small>{node.summary}</small>}
-        <span className="exploration-node-badges">
+        <code className="dom-element">
+          <span className="dom-punctuation">&lt;</span>
+          <span className="dom-tag">{node.tag}</span>
+          {node.role && (
+            <>
+              {" "}
+              <span className="dom-attribute">role</span>
+              <span className="dom-punctuation">=</span>
+              <span className="dom-value">&quot;{node.role}&quot;</span>
+            </>
+          )}
+          {node.label && (
+            <>
+              {" "}
+              <span className="dom-attribute">aria-label</span>
+              <span className="dom-punctuation">=</span>
+              <span className="dom-value">&quot;{node.label}&quot;</span>
+            </>
+          )}
+          <span className="dom-punctuation">&gt;</span>
+        </code>
+        {node.summary && <span className="dom-text">{node.summary}</span>}
+        <span className="dom-node-badges">
+          {node.visits > 1 && <i>×{node.visits}</i>}
           {node.read && <i className="read">已读取</i>}
           {node.searchHit && <i className="search">搜索命中</i>}
           {node.evidence && <i className="evidence">最终证据</i>}
         </span>
       </button>
       {!!children.length && (
-        <div className="exploration-children">
+        <ol className="dom-children">
           {children.map(child => (
             <ExplorationBranch
               node={child}
@@ -65,9 +95,14 @@ function ExplorationBranch({
               key={child.id}
             />
           ))}
+        </ol>
+      )}
+      {!!children.length && (
+        <div className="dom-closing-tag" aria-hidden="true">
+          &lt;/{node.tag}&gt;
         </div>
       )}
-    </div>
+    </li>
   )
 }
 
@@ -133,7 +168,7 @@ export function ExplorationVisualizer({
 
       {state.nodes.length ? (
         <div className="exploration-canvas">
-          <div className="exploration-tree">
+          <ol className="dom-tree">
             {roots.map(root => (
               <ExplorationBranch
                 node={root}
@@ -143,7 +178,7 @@ export function ExplorationVisualizer({
                 key={root.id}
               />
             ))}
-          </div>
+          </ol>
         </div>
       ) : (
         <div className="empty-state">当前会话没有可以回放的文档探索记录。</div>
