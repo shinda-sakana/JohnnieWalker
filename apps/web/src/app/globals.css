@@ -1139,6 +1139,207 @@ select {
   display: grid;
   gap: 10px;
 }
+.exploration-visualizer {
+  display: grid;
+  gap: 12px;
+}
+.exploration-progress,
+.exploration-inspector {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.exploration-progress-meta,
+.exploration-scale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.exploration-progress-meta span {
+  font-size: 12px;
+}
+.exploration-progress-meta strong {
+  color: var(--accent-dark);
+  font-size: 16px;
+}
+.exploration-progress-meta small,
+.exploration-scale {
+  color: var(--faint);
+  font-size: 9px;
+}
+.exploration-progress input[type="range"] {
+  width: 100%;
+  margin: 14px 0 7px;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+}
+.exploration-canvas {
+  min-height: 320px;
+  max-height: 62vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 18px;
+  background:
+    linear-gradient(rgba(116, 96, 80, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(116, 96, 80, 0.055) 1px, transparent 1px), var(--surface-muted);
+  background-size: 24px 24px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.exploration-tree {
+  width: max-content;
+  min-width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 16px 0;
+}
+.exploration-branch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 42px;
+}
+.exploration-node {
+  position: relative;
+  width: 190px;
+  min-height: 88px;
+  display: grid;
+  gap: 5px;
+  padding: 11px;
+  text-align: left;
+  background: var(--surface);
+  border-color: var(--line-strong);
+  border-radius: 9px;
+  box-shadow: 0 6px 18px rgba(61, 45, 33, 0.045);
+}
+.exploration-branch > .exploration-children::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: 42px;
+  border-top: 1px solid var(--line-strong);
+}
+.exploration-children {
+  position: relative;
+  display: grid;
+  gap: 12px;
+}
+.exploration-children > .exploration-branch::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -21px;
+  width: 21px;
+  border-top: 1px solid var(--line-strong);
+}
+.exploration-children > .exploration-branch:not(:only-child)::after {
+  content: "";
+  position: absolute;
+  left: -21px;
+  height: calc(50% + 6px);
+  border-right: 1px solid var(--line-strong);
+}
+.exploration-children > .exploration-branch:first-child::after {
+  top: 50%;
+}
+.exploration-children > .exploration-branch:last-child::after {
+  bottom: 50%;
+}
+.exploration-children > .exploration-branch:not(:first-child):not(:last-child)::after {
+  top: -6px;
+  height: calc(100% + 12px);
+}
+.exploration-node.current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(201, 111, 69, 0.16);
+}
+.exploration-node.selected {
+  background: #fbf1ea;
+}
+.exploration-node-type {
+  display: flex;
+  justify-content: space-between;
+  color: var(--accent-dark);
+  font:
+    700 9px "Geist Mono",
+    "Cascadia Code",
+    monospace;
+  text-transform: uppercase;
+}
+.exploration-node-type b {
+  color: var(--faint);
+}
+.exploration-node > strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exploration-node > small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.exploration-node-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.exploration-node-badges i {
+  padding: 2px 5px;
+  color: var(--muted);
+  background: var(--surface-muted);
+  border-radius: 4px;
+  font-size: 8px;
+  font-style: normal;
+}
+.exploration-node-badges i.search {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+}
+.exploration-node-badges i.evidence {
+  color: var(--success);
+  background: var(--success-soft);
+}
+.exploration-inspector {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.65fr) minmax(0, 1.35fr);
+  gap: 18px;
+}
+.exploration-inspector > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.exploration-inspector small,
+.exploration-inspector dt {
+  color: var(--faint);
+  font-size: 9px;
+}
+.exploration-inspector dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.exploration-inspector dl div {
+  min-width: 0;
+}
+.exploration-inspector dd {
+  margin: 3px 0 0;
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .timeline-entry {
   position: relative;
   padding-left: 18px;
@@ -1609,6 +1810,12 @@ select {
   }
   .settings-actions .primary {
     width: 100%;
+  }
+  .exploration-inspector {
+    grid-template-columns: 1fr;
+  }
+  .exploration-inspector dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .danger-controls {
     grid-template-columns: 1fr;

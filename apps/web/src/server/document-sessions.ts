@@ -15,6 +15,35 @@ import {
 
 type DistillResult = { domain: string; domainSkillChanges: unknown[] }
 
+export type ExplorationNodeIndexItem = {
+  id: string
+  parentId?: string
+  tag: string
+  role?: string
+  label?: string
+  summary: string
+  childCount: number
+}
+
+export function buildExplorationNodeIndex(snapshot: SnapshotTree): ExplorationNodeIndexItem[] {
+  const result: ExplorationNodeIndexItem[] = []
+  const visit = (node: SnapshotTree["root"], parentId?: string) => {
+    const text = [node.label, node.text].filter(Boolean).join(" ").replace(/\s+/g, " ").trim()
+    result.push({
+      id: node.id,
+      parentId,
+      tag: node.tag,
+      ...(node.role ? { role: node.role } : {}),
+      ...(node.label ? { label: node.label } : {}),
+      summary: text.length > 120 ? `${text.slice(0, 119)}…` : text,
+      childCount: node.children.length,
+    })
+    node.children.forEach(child => visit(child, node.id))
+  }
+  visit(snapshot.root)
+  return result
+}
+
 export function createDocumentSessionService(
   db: DistillDatabase,
   dependencies: {
@@ -159,6 +188,37 @@ export function createDocumentSessionService(
     pending.add(task)
   }
 
+  const sessionDetail = (id: string, includeSnapshotNodes: boolean) => {
+    const session = db.getDocumentReadSession(id)
+    if (!session) return undefined
+    const metadata = db.getDocumentSnapshotMetadata(session.snapshotId)
+    const stored = db.getDocumentSnapshot(session.snapshotId)
+    const requirementValue = stored?.document?.metadata?.userDistillRequirement
+    const snapshot = metadata
+      ? {
+          ...metadata,
+          domain: new URL(metadata.url).hostname,
+          distillRequirement: typeof requirementValue === "string" ? requirementValue : undefined,
+        }
+      : undefined
+    const base = {
+      session,
+      snapshot,
+      messages: db.listDocumentAgentMessages(id),
+      events: db.listDocumentReadEvents(id),
+      finalContext: session.finalContext,
+      result: session.result,
+    }
+    if (!includeSnapshotNodes) return base
+    const replaySnapshot = stored
+      ? buildSnapshot(captureDocumentSchema.parse(stored.document))
+      : undefined
+    return {
+      ...base,
+      snapshotNodes: replaySnapshot ? buildExplorationNodeIndex(replaySnapshot) : [],
+    }
+  }
+
   return {
     createUpload(input: { title: string; url: string; expectedSize: number; chunkSize?: number }) {
       return db.createDocumentSnapshotUpload(input)
@@ -202,26 +262,13 @@ export function createDocumentSessionService(
         )
     },
     getSessionDetail(id: string) {
-      const session = db.getDocumentReadSession(id)
-      if (!session) return undefined
-      const metadata = db.getDocumentSnapshotMetadata(session.snapshotId)
-      const stored = db.getDocumentSnapshot(session.snapshotId)
-      const requirementValue = stored?.document?.metadata?.userDistillRequirement
-      const snapshot = metadata
-        ? {
-            ...metadata,
-            domain: new URL(metadata.url).hostname,
-            distillRequirement: typeof requirementValue === "string" ? requirementValue : undefined,
-          }
-        : undefined
-      return {
-        session,
-        snapshot,
-        messages: db.listDocumentAgentMessages(id),
-        events: db.listDocumentReadEvents(id),
-        finalContext: session.finalContext,
-        result: session.result,
-      }
+      const detail = sessionDetail(id, true)
+      if (!detail) return undefined
+      const snapshotNodes = "snapshotNodes" in detail ? detail.snapshotNodes : []
+      return { ...detail, snapshotNodes }
+    },
+    getSessionLiveDetail(id: string) {
+      return sessionDetail(id, false)
     },
     events(id: string) {
       return db.listDocumentReadEvents(id)

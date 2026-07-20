@@ -10,7 +10,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const current = runtime().documentSessions.getSessionDetail(id)
     if (!current) throw new Error("Document read session not found")
     const stream = createSessionSnapshotStream({
-      getDetail: () => runtime().documentSessions.getSessionDetail(id),
+      getDetail: () => runtime().documentSessions.getSessionLiveDetail(id),
       subscribe: listener => runtime().sessionEvents.subscribe(id, listener),
       signal: request.signal,
     })

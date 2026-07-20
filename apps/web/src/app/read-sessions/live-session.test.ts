@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { mergeSessionSnapshot, shouldFollowTimeline } from "./live-session"
+import { mergeLiveDetail, mergeSessionSnapshot, shouldFollowTimeline } from "./live-session"
 
 describe("live session state", () => {
   it("updates the matching list item from a detail snapshot", () => {
@@ -30,5 +30,18 @@ describe("live session state", () => {
     expect(shouldFollowTimeline({ scrollTop: 200, clientHeight: 300, scrollHeight: 1_050 })).toBe(
       false,
     )
+  })
+
+  it("preserves the immutable snapshot node index across lightweight SSE updates", () => {
+    expect(
+      mergeLiveDetail(
+        { session: { id: "one" }, snapshotNodes: [{ id: "root" }], events: [] },
+        { session: { id: "one" }, events: [{ id: 1 }] },
+      ),
+    ).toEqual({
+      session: { id: "one" },
+      snapshotNodes: [{ id: "root" }],
+      events: [{ id: 1 }],
+    })
   })
 })

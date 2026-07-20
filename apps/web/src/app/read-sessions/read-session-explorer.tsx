@@ -2,7 +2,9 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { mergeSessionSnapshot, shouldFollowTimeline } from "./live-session"
+import { mergeLiveDetail, mergeSessionSnapshot, shouldFollowTimeline } from "./live-session"
+import { ExplorationVisualizer } from "./exploration-visualizer"
+import type { ExplorationNode } from "./exploration-tree"
 import {
   buildErrorReport,
   buildTimeline,
@@ -41,6 +43,7 @@ type Detail = {
   snapshot?: Snapshot
   messages: TimelineMessage[]
   events: TimelineEvent[]
+  snapshotNodes: ExplorationNode[]
   finalContext?: any
   result?: any
 }
@@ -103,7 +106,7 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
   const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>("all")
   const [statusFilter, setStatusFilter] = useState("all")
   const [domainFilter, setDomainFilter] = useState("all")
-  const [recordView, setRecordView] = useState<"simple" | "raw">("simple")
+  const [recordView, setRecordView] = useState<"simple" | "raw" | "visualize">("simple")
   const [resultTab, setResultTab] = useState<"evidence" | "skills">("evidence")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -159,8 +162,10 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
     }
     source.addEventListener("snapshot", event => {
       try {
-        const next = JSON.parse((event as MessageEvent).data) as Detail
-        setDetail(next)
+        const next = JSON.parse((event as MessageEvent).data) as Omit<Detail, "snapshotNodes"> & {
+          snapshotNodes?: ExplorationNode[]
+        }
+        setDetail(current => mergeLiveDetail(current, next))
         setSessions(current => mergeSessionSnapshot(current, next))
       } catch {
         setConnection("fallback")
@@ -371,114 +376,133 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                   >
                     Raw
                   </button>
+                  <button
+                    className={recordView === "visualize" ? "active" : ""}
+                    onClick={() => setRecordView("visualize")}
+                  >
+                    Visualize
+                  </button>
                 </div>
               </header>
-              <div className="trace-filters">
-                {timelineFilters.map(([value, label]) => (
-                  <button
-                    key={value}
-                    className={timelineFilter === value ? "active" : ""}
-                    onClick={() => setTimelineFilter(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div
-                className="agent-timeline"
-                ref={timelineRef}
-                onScroll={() => {
-                  if (timelineRef.current && shouldFollowTimeline(timelineRef.current))
-                    setNewRecords(0)
-                }}
-              >
-                {newRecords > 0 && (
-                  <button
-                    className="new-records"
-                    onClick={() => {
-                      timelineEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
-                      setNewRecords(0)
+              {recordView === "visualize" ? (
+                <ExplorationVisualizer
+                  nodes={detail?.snapshotNodes ?? []}
+                  events={detail?.events ?? []}
+                  sessionId={session.id}
+                />
+              ) : (
+                <>
+                  <div className="trace-filters">
+                    {timelineFilters.map(([value, label]) => (
+                      <button
+                        key={value}
+                        className={timelineFilter === value ? "active" : ""}
+                        onClick={() => setTimelineFilter(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div
+                    className="agent-timeline"
+                    ref={timelineRef}
+                    onScroll={() => {
+                      if (timelineRef.current && shouldFollowTimeline(timelineRef.current))
+                        setNewRecords(0)
                     }}
                   >
-                    {newRecords} 条新记录
-                  </button>
-                )}
-                {timeline.length === 0 && (
-                  <div className="empty-state">当前筛选下没有访问记录。</div>
-                )}
-                {timeline.map(entry => {
-                  const summary = summarizeTimelineEntry(entry)
-                  const logId = entry.category === "error" ? errorLogId(entry, session.id) : ""
-                  return (
-                    <details
-                      className={`trace-entry ${entry.category}`}
-                      key={entry.key}
-                      open={entry.category === "error"}
-                    >
-                      <summary>
-                        <span className="trace-chevron" aria-hidden="true" />
-                        <span className="trace-type">{categoryLabels[entry.category]}</span>
-                        <span className="trace-title">
-                          <strong>{entry.title}</strong>
-                          <small>{entry.toolName ?? entry.subtitle ?? summary[0]?.[1]}</small>
-                          {logId && <small className="trace-log-id">{logId}</small>}
-                        </span>
-                        <span className="trace-meta">
-                          {entry.characters !== undefined &&
-                            `${entry.characters.toLocaleString()} 字符 · `}
-                          {new Date(entry.createdAt).toLocaleTimeString()}
-                        </span>
-                      </summary>
-                      <div className="trace-detail">
-                        {entry.category === "error" && (
-                          <div className="error-log-actions">
-                            <span>
-                              <small>Log ID</small>
-                              <code>{logId}</code>
+                    {newRecords > 0 && (
+                      <button
+                        className="new-records"
+                        onClick={() => {
+                          timelineEndRef.current?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "end",
+                          })
+                          setNewRecords(0)
+                        }}
+                      >
+                        {newRecords} 条新记录
+                      </button>
+                    )}
+                    {timeline.length === 0 && (
+                      <div className="empty-state">当前筛选下没有访问记录。</div>
+                    )}
+                    {timeline.map(entry => {
+                      const summary = summarizeTimelineEntry(entry)
+                      const logId = entry.category === "error" ? errorLogId(entry, session.id) : ""
+                      return (
+                        <details
+                          className={`trace-entry ${entry.category}`}
+                          key={entry.key}
+                          open={entry.category === "error"}
+                        >
+                          <summary>
+                            <span className="trace-chevron" aria-hidden="true" />
+                            <span className="trace-type">{categoryLabels[entry.category]}</span>
+                            <span className="trace-title">
+                              <strong>{entry.title}</strong>
+                              <small>{entry.toolName ?? entry.subtitle ?? summary[0]?.[1]}</small>
+                              {logId && <small className="trace-log-id">{logId}</small>}
                             </span>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await navigator.clipboard.writeText(
-                                    buildErrorReport(entry, session.id, session.phase),
-                                  )
-                                  setCopiedLogId(logId)
-                                  window.setTimeout(() => setCopiedLogId(""), 1_600)
-                                } catch {
-                                  setError("复制失败，请检查浏览器剪贴板权限。")
-                                }
-                              }}
-                            >
-                              {copiedLogId === logId ? "已复制" : "复制错误信息"}
-                            </button>
-                          </div>
-                        )}
-                        {recordView === "raw" ? (
-                          <JsonCode value={entry.content} />
-                        ) : (
-                          <dl className="simple-fields">
-                            {summary.length ? (
-                              summary.map(([label, value], index) => (
-                                <div key={`${label}-${index}`}>
-                                  <dt>{label}</dt>
-                                  <dd>{value}</dd>
-                                </div>
-                              ))
-                            ) : (
-                              <div>
-                                <dt>状态</dt>
-                                <dd>该记录没有额外内容。</dd>
+                            <span className="trace-meta">
+                              {entry.characters !== undefined &&
+                                `${entry.characters.toLocaleString()} 字符 · `}
+                              {new Date(entry.createdAt).toLocaleTimeString()}
+                            </span>
+                          </summary>
+                          <div className="trace-detail">
+                            {entry.category === "error" && (
+                              <div className="error-log-actions">
+                                <span>
+                                  <small>Log ID</small>
+                                  <code>{logId}</code>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(
+                                        buildErrorReport(entry, session.id, session.phase),
+                                      )
+                                      setCopiedLogId(logId)
+                                      window.setTimeout(() => setCopiedLogId(""), 1_600)
+                                    } catch {
+                                      setError("复制失败，请检查浏览器剪贴板权限。")
+                                    }
+                                  }}
+                                >
+                                  {copiedLogId === logId ? "已复制" : "复制错误信息"}
+                                </button>
                               </div>
                             )}
-                          </dl>
-                        )}
-                      </div>
-                    </details>
-                  )
-                })}
-                <div ref={timelineEndRef} />
-              </div>
+                            {recordView === "raw" ? (
+                              <JsonCode value={entry.content} />
+                            ) : (
+                              <dl className="simple-fields">
+                                {summary.length ? (
+                                  summary.map(([label, value], index) => (
+                                    <div key={`${label}-${index}`}>
+                                      <dt>{label}</dt>
+                                      <dd>{value}</dd>
+                                    </div>
+                                  ))
+                                ) : (
+                                  <div>
+                                    <dt>状态</dt>
+                                    <dd>该记录没有额外内容。</dd>
+                                  </div>
+                                )}
+                              </dl>
+                            )}
+                          </div>
+                        </details>
+                      )
+                    })}
+                    <div ref={timelineEndRef} />
+                  </div>
+                </>
+              )}
             </section>
 
             <section className="session-results">

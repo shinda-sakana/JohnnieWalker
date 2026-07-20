@@ -100,7 +100,18 @@ describe("document session orchestration", () => {
       messages: expect.arrayContaining([expect.objectContaining({ kind: "completion" })]),
       events: expect.arrayContaining([expect.objectContaining({ type: "read_content" })]),
       result: { domain: "example.com" },
+      snapshotNodes: [
+        expect.objectContaining({ tag: "body", parentId: undefined, childCount: 1 }),
+        expect.objectContaining({ tag: "main", role: "main", childCount: 0 }),
+      ],
     })
+    const indexedMain = sessions
+      .getSessionDetail(started.sessionId)!
+      .snapshotNodes.find(node => node.tag === "main")!
+    expect(indexedMain.summary).toBe("Enough source evidence for distillation")
+    expect(indexedMain).not.toHaveProperty("text")
+    expect(indexedMain).not.toHaveProperty("attributes")
+    expect(sessions.getSessionLiveDetail(started.sessionId)).not.toHaveProperty("snapshotNodes")
     expect(sessions.listSessions({ status: "succeeded", domain: "example.com" })).toHaveLength(1)
     expect(sessions.listSessions({ status: "failed" })).toHaveLength(0)
     expect(publish).toHaveBeenCalledWith(started.sessionId)
