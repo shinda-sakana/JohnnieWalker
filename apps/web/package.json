@@ -9,6 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "smoke:deepseek": "tsx scripts/smoke-deepseek.ts",
+    "smoke:replay": "tsx scripts/smoke-document-replay.ts",
     "smoke:progressive": "tsx scripts/smoke-progressive-reader.ts"
   },
   "dependencies": {

@@ -117,4 +117,22 @@ describe("document exploration replay", () => {
       { id: "legacy-node", parentId: "__unknown__", read: true },
     ])
   })
+
+  it("does not mistake semantic region IDs for DOM nodes", () => {
+    const replay = buildExplorationReplay(nodes, [
+      {
+        id: 1,
+        type: "inspect_region",
+        input: { regionId: "region-body", depth: 2 },
+        outputSummary: '<main id="main"><p id="paragraph">Evidence</p></main>',
+        nodeIds: [],
+        characters: 58,
+        createdAt: 10,
+      },
+    ])
+
+    const state = explorationStateAt(replay, 1)
+    expect(state.nodes.map(node => node.id)).toEqual(["root", "main", "paragraph"])
+    expect(state.nodes.some(node => node.tag === "unknown")).toBe(false)
+  })
 })

@@ -44,7 +44,7 @@ function eventNodeIds(event: TimelineEvent, knownIds: Set<string>) {
     ...event.nodeIds,
     ...(typeof input.nodeId === "string" ? [input.nodeId] : []),
     ...stringArray(input.nodeIds),
-    ...(typeof input.regionId === "string" ? [input.regionId] : []),
+    ...(typeof input.regionId === "string" && knownIds.has(input.regionId) ? [input.regionId] : []),
   ]
   for (const id of knownIds) if (event.outputSummary.includes(id)) explicit.push(id)
   return [...new Set(explicit.filter(Boolean))]

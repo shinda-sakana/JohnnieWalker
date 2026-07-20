@@ -166,7 +166,12 @@ export function ExplorationVisualizer({
         </div>
       </header>
 
-      {state.nodes.length ? (
+      {!nodes.length && events.length ? (
+        <div className="empty-state exploration-index-missing">
+          <strong>当前后台进程没有提供快照 DOM 索引</strong>
+          <p>请重启后台服务后重新打开此会话。访问事件仍保留，不会丢失。</p>
+        </div>
+      ) : state.nodes.length ? (
         <div className="exploration-canvas">
           <ol className="dom-tree">
             {roots.map(root => (
