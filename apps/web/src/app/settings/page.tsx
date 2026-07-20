@@ -234,8 +234,6 @@ export default function Settings() {
             </div>
           </section>
 
-          <DataReset />
-
           <section className="settings-section review-settings">
             <header>
               <span className="settings-index">03</span>
@@ -273,6 +271,8 @@ export default function Settings() {
               <small>建议保持 60 分钟以上，避免频繁生成低信号版本。</small>
             </div>
           </section>
+
+          <DataReset />
 
           <footer className="settings-actions">
             <div>

@@ -485,7 +485,11 @@ select {
   font-size: 10px;
 }
 .danger-zone {
+  grid-column: 1 / -1;
   border-color: #c98b80;
+}
+.danger-zone .settings-field {
+  max-width: 480px;
 }
 .danger-button {
   width: fit-content;
@@ -811,9 +815,6 @@ select {
 .skill-main {
   min-width: 0;
   min-height: 0;
-}
-.skill-domain-filter {
-  margin-bottom: 12px;
 }
 .document-pane > header {
   min-height: 48px;
@@ -1515,6 +1516,7 @@ select {
   }
   .skill-catalog {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     overflow-x: auto;
     border-right: 0;
@@ -1522,6 +1524,10 @@ select {
   }
   .skill-catalog > .pane-heading {
     display: none;
+  }
+  .skill-catalog > .session-filter-group {
+    width: 100%;
+    flex: 0 0 100%;
   }
   .skill-catalog section {
     min-width: 190px;
