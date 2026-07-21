@@ -23,7 +23,7 @@ The rounded-square background, bottle, stopper, diagonal cream label, and orange
 
 ## Malt symbol
 
-The former two-leaf sprout is removed. Its replacement is a complete centered warm-cream malt ear with a one-logical-pixel dark outline: one slender vertical stem, a pointed top, and eight to ten narrow alternating grain kernels. The symbol remains inside the lower bottle body with visible amber space separating it from the diagonal label and bottle outline.
+The former two-leaf sprout is removed. Its replacement is a complete warm-cream malt ear with a one-logical-pixel dark outline. The stalk begins slightly right of the bottle center and moves progressively left as it rises, forming a smooth stepped pixel curve; the pointed ear follows that curve toward the upper left. Eight narrow kernels alternate along the curved stalk. Kernels on the outer right side are slightly longer and more open, while kernels on the inner left side remain shorter and closer to the stalk. The symbol remains inside the lower bottle body with visible amber space separating it from the diagonal label and bottle outline.
 
 ## Asset pipeline
 
