@@ -1,20 +1,21 @@
-import type { CSSProperties } from "react"
-import cards from "url:./assets/icons/cards.svg"
-import dashboard from "url:./assets/icons/dashboard.svg"
-import diff from "url:./assets/icons/diff.svg"
-import dislike from "url:./assets/icons/dislike.svg"
-import distill from "url:./assets/icons/distill.svg"
-import document from "url:./assets/icons/document.svg"
-import favorite from "url:./assets/icons/favorite.svg"
-import like from "url:./assets/icons/like.svg"
-import panel from "url:./assets/icons/panel.svg"
-import preferences from "url:./assets/icons/preferences.svg"
-import refresh from "url:./assets/icons/refresh.svg"
-import restore from "url:./assets/icons/restore.svg"
-import save from "url:./assets/icons/save.svg"
-import session from "url:./assets/icons/session.svg"
-import settings from "url:./assets/icons/settings.svg"
-import skill from "url:./assets/icons/skill.svg"
+import {
+  AppstoreOutlined,
+  DashboardOutlined,
+  DiffOutlined,
+  DislikeOutlined,
+  ExperimentOutlined,
+  FileTextOutlined,
+  HistoryOutlined,
+  LayoutOutlined,
+  LikeOutlined,
+  ReadOutlined,
+  ReloadOutlined,
+  RollbackOutlined,
+  SaveOutlined,
+  SettingOutlined,
+  SlidersOutlined,
+  StarOutlined,
+} from "@ant-design/icons"
 
 export type IconName =
   | "dashboard"
@@ -35,23 +36,23 @@ export type IconName =
   | "dislike"
 
 const icons = {
-  dashboard,
-  cards,
-  skill,
-  session,
-  preferences,
-  settings,
-  save,
-  restore,
-  refresh,
-  document,
-  diff,
-  distill,
-  panel,
-  favorite,
-  like,
-  dislike,
-} satisfies Record<IconName, string>
+  dashboard: DashboardOutlined,
+  cards: AppstoreOutlined,
+  skill: ReadOutlined,
+  session: HistoryOutlined,
+  preferences: SlidersOutlined,
+  settings: SettingOutlined,
+  save: SaveOutlined,
+  restore: RollbackOutlined,
+  refresh: ReloadOutlined,
+  document: FileTextOutlined,
+  diff: DiffOutlined,
+  distill: ExperimentOutlined,
+  panel: LayoutOutlined,
+  favorite: StarOutlined,
+  like: LikeOutlined,
+  dislike: DislikeOutlined,
+} satisfies Record<IconName, typeof DashboardOutlined>
 
 export function Icon({
   name,
@@ -62,16 +63,12 @@ export function Icon({
   size?: number
   className?: string
 }) {
+  const Glyph = icons[name]
   return (
-    <span
+    <Glyph
       aria-hidden="true"
       className={`ui-icon ${className}`.trim()}
-      style={
-        {
-          "--icon-url": `url(${icons[name]})`,
-          "--icon-size": `${size}px`,
-        } as CSSProperties
-      }
+      style={{ fontSize: size }}
     />
   )
 }

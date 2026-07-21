@@ -10,13 +10,12 @@
   scrollbar-color: #75665a transparent;
 }
 .ui-icon {
-  width: var(--icon-size);
-  height: var(--icon-size);
   flex: 0 0 auto;
-  display: inline-block;
-  background: currentColor;
-  -webkit-mask: var(--icon-url) center / contain no-repeat;
-  mask: var(--icon-url) center / contain no-repeat;
+  color: currentColor;
+  line-height: 1;
+}
+.ui-icon > svg {
+  display: block;
 }
 .icon-label {
   display: inline-flex;

@@ -1,4 +1,21 @@
-import type { CSSProperties } from "react"
+import {
+  AppstoreOutlined,
+  DashboardOutlined,
+  DiffOutlined,
+  DislikeOutlined,
+  ExperimentOutlined,
+  FileTextOutlined,
+  HistoryOutlined,
+  LayoutOutlined,
+  LikeOutlined,
+  ReadOutlined,
+  ReloadOutlined,
+  RollbackOutlined,
+  SaveOutlined,
+  SettingOutlined,
+  SlidersOutlined,
+  StarOutlined,
+} from "@ant-design/icons"
 
 export type IconName =
   | "dashboard"
@@ -18,7 +35,25 @@ export type IconName =
   | "like"
   | "dislike"
 
-/** Renders a local semantic SVG as a color-inheriting mask. */
+const icons = {
+  dashboard: DashboardOutlined,
+  cards: AppstoreOutlined,
+  skill: ReadOutlined,
+  session: HistoryOutlined,
+  preferences: SlidersOutlined,
+  settings: SettingOutlined,
+  save: SaveOutlined,
+  restore: RollbackOutlined,
+  refresh: ReloadOutlined,
+  document: FileTextOutlined,
+  diff: DiffOutlined,
+  distill: ExperimentOutlined,
+  panel: LayoutOutlined,
+  favorite: StarOutlined,
+  like: LikeOutlined,
+  dislike: DislikeOutlined,
+} satisfies Record<IconName, typeof DashboardOutlined>
+
 export function Icon({
   name,
   size = 16,
@@ -28,16 +63,12 @@ export function Icon({
   size?: number
   className?: string
 }) {
+  const Glyph = icons[name]
   return (
-    <span
+    <Glyph
       aria-hidden="true"
       className={`ui-icon ${className}`.trim()}
-      style={
-        {
-          "--icon-url": `url(/icons/${name}.svg)`,
-          "--icon-size": `${size}px`,
-        } as CSSProperties
-      }
+      style={{ fontSize: size }}
     />
   )
 }
