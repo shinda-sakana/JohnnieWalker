@@ -1,6 +1,7 @@
 import Link from "next/link"
 import "@xyflow/react/dist/style.css"
 import "./globals.css"
+import { Icon, type IconName } from "./semantic-icon"
 
 export const metadata = {
   title: "JohnnieWalker",
@@ -8,13 +9,13 @@ export const metadata = {
 }
 
 const navigation = [
-  ["/", "概览"],
-  ["/cards", "知识卡片"],
-  ["/knowledge-skills", "知识 Skills"],
-  ["/read-sessions", "蒸馏会话"],
-  ["/skills", "偏好 Skills"],
-  ["/settings", "设置"],
-] as const
+  ["/", "概览", "dashboard"],
+  ["/cards", "知识卡片", "cards"],
+  ["/knowledge-skills", "知识 Skills", "skill"],
+  ["/read-sessions", "蒸馏会话", "session"],
+  ["/skills", "偏好 Skills", "preferences"],
+  ["/settings", "设置", "settings"],
+] as const satisfies ReadonlyArray<readonly [string, string, IconName]>
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
@@ -30,8 +31,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               </span>
             </Link>
             <nav aria-label="主导航">
-              {navigation.map(([href, label]) => (
+              {navigation.map(([href, label, iconName]) => (
                 <Link href={href} key={href}>
+                  <Icon name={iconName} size={18} />
                   {label}
                 </Link>
               ))}

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { Icon } from "../semantic-icon"
 
 type Card = {
   id: string
@@ -70,10 +71,7 @@ export function groupCardsByUpdate<T extends TimelineCard>(cards: T[], now = Dat
     month: "long",
     day: "numeric",
   })
-  const groups = new Map<
-    string,
-    { key: string; label: string; timestamp?: number; cards: T[] }
-  >()
+  const groups = new Map<string, { key: string; label: string; timestamp?: number; cards: T[] }>()
   const sorted = [...cards].sort(
     (left, right) =>
       (latestCardUpdate(right) ?? Number.NEGATIVE_INFINITY) -
@@ -177,7 +175,9 @@ export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
           {timeline.map(group => (
             <section className="timeline-group" key={group.key}>
               <header className="timeline-group-label">
-                <time dateTime={group.timestamp ? new Date(group.timestamp).toISOString() : undefined}>
+                <time
+                  dateTime={group.timestamp ? new Date(group.timestamp).toISOString() : undefined}
+                >
                   {group.label}
                 </time>
               </header>
@@ -185,85 +185,100 @@ export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
                 <div className="knowledge-masonry">
                   {group.cards.map(card => (
                     <article className="knowledge-card" key={card.id}>
-              <header>
-                <h2>{card.title}</h2>
-                {card.favorite && <span className="favorite-label">已收藏</span>}
-              </header>
-              <p className="card-summary">{card.summary}</p>
-              {!!card.keyPoints.length && (
-                <section className="card-points">
-                  <h3>关键要点</h3>
-                  <ul>
-                    {card.keyPoints.map(point => (
-                      <li key={point}>{point}</li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              <div className="card-feedback">
-                <button
-                  className={card.preference === "like" ? "active" : ""}
-                  onClick={() =>
-                    feedback(card, { preference: card.preference === "like" ? null : "like" })
-                  }
-                >
-                  赞
-                </button>
-                <button
-                  className={card.preference === "dislike" ? "active danger" : ""}
-                  onClick={() =>
-                    feedback(card, { preference: card.preference === "dislike" ? null : "dislike" })
-                  }
-                >
-                  踩
-                </button>
-                <button
-                  className={card.favorite ? "active" : ""}
-                  onClick={() => feedback(card, { favorite: !card.favorite })}
-                >
-                  {card.favorite ? "取消收藏" : "收藏"}
-                </button>
-                <button onClick={() => setExpanded(current => toggleExpanded(current, card.id))}>
-                  {expanded.has(card.id) ? "收起详情" : "版本与来源"}
-                </button>
-              </div>
-              {expanded.has(card.id) && (
-                <section className="card-history">
-                  <h3>来源 Skills</h3>
-                  {card.sources.length ? (
-                    <ul>
-                      {card.sources.map(source => (
-                        <li key={`${source.skillId}:${source.skillVersionId}`}>
-                          <a
-                            href={`/knowledge-skills?domain=${encodeURIComponent(source.domain)}&skill=${encodeURIComponent(source.skillId)}`}
-                          >
-                            {source.name}
-                          </a>
-                          <small>{source.domain}</small>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>旧卡片尚未建立 Skill 来源。</p>
-                  )}
-                  <h3>版本历史</h3>
-                  <ol>
-                    {[...card.versions].reverse().map(version => (
-                      <li key={version.id}>
-                        <span>{version.changeReason}</span>
-                        <time>{new Date(version.createdAt).toLocaleString()}</time>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-              )}
-              <footer>
-                <div className="card-tags">
-                  {card.tags.map(tag => (
-                    <span key={tag}>{tag}</span>
-                  ))}
-                </div>
-              </footer>
+                      <header>
+                        <h2>{card.title}</h2>
+                        {card.favorite && <span className="favorite-label">已收藏</span>}
+                      </header>
+                      <p className="card-summary">{card.summary}</p>
+                      {!!card.keyPoints.length && (
+                        <section className="card-points">
+                          <h3>关键要点</h3>
+                          <ul>
+                            {card.keyPoints.map(point => (
+                              <li key={point}>{point}</li>
+                            ))}
+                          </ul>
+                        </section>
+                      )}
+                      <div className="card-feedback">
+                        <button
+                          className={`icon-only ${card.preference === "like" ? "active" : ""}`}
+                          aria-label={card.preference === "like" ? "取消点赞" : "点赞"}
+                          title={card.preference === "like" ? "取消点赞" : "点赞"}
+                          aria-pressed={card.preference === "like"}
+                          onClick={() =>
+                            feedback(card, {
+                              preference: card.preference === "like" ? null : "like",
+                            })
+                          }
+                        >
+                          <Icon name="like" />
+                        </button>
+                        <button
+                          className={`icon-only ${card.preference === "dislike" ? "active danger" : ""}`}
+                          aria-label={card.preference === "dislike" ? "取消点踩" : "点踩"}
+                          title={card.preference === "dislike" ? "取消点踩" : "点踩"}
+                          aria-pressed={card.preference === "dislike"}
+                          onClick={() =>
+                            feedback(card, {
+                              preference: card.preference === "dislike" ? null : "dislike",
+                            })
+                          }
+                        >
+                          <Icon name="dislike" />
+                        </button>
+                        <button
+                          className={`icon-only ${card.favorite ? "active" : ""}`}
+                          aria-label={card.favorite ? "取消收藏" : "收藏"}
+                          title={card.favorite ? "取消收藏" : "收藏"}
+                          aria-pressed={card.favorite}
+                          onClick={() => feedback(card, { favorite: !card.favorite })}
+                        >
+                          <Icon name="favorite" />
+                        </button>
+                        <button
+                          onClick={() => setExpanded(current => toggleExpanded(current, card.id))}
+                        >
+                          {expanded.has(card.id) ? "收起详情" : "版本与来源"}
+                        </button>
+                      </div>
+                      {expanded.has(card.id) && (
+                        <section className="card-history">
+                          <h3>来源 Skills</h3>
+                          {card.sources.length ? (
+                            <ul>
+                              {card.sources.map(source => (
+                                <li key={`${source.skillId}:${source.skillVersionId}`}>
+                                  <a
+                                    href={`/knowledge-skills?domain=${encodeURIComponent(source.domain)}&skill=${encodeURIComponent(source.skillId)}`}
+                                  >
+                                    {source.name}
+                                  </a>
+                                  <small>{source.domain}</small>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p>旧卡片尚未建立 Skill 来源。</p>
+                          )}
+                          <h3>版本历史</h3>
+                          <ol>
+                            {[...card.versions].reverse().map(version => (
+                              <li key={version.id}>
+                                <span>{version.changeReason}</span>
+                                <time>{new Date(version.createdAt).toLocaleString()}</time>
+                              </li>
+                            ))}
+                          </ol>
+                        </section>
+                      )}
+                      <footer>
+                        <div className="card-tags">
+                          {card.tags.map(tag => (
+                            <span key={tag}>{tag}</span>
+                          ))}
+                        </div>
+                      </footer>
                     </article>
                   ))}
                 </div>

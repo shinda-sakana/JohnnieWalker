@@ -51,13 +51,7 @@ describe("extension icon", () => {
         )
     }
     expect([...alpha].sort((a, b) => a - b)).toEqual([0, 255])
-    expect([...colors].sort()).toEqual([
-      "#24201c",
-      "#c94a3f",
-      "#c96f45",
-      "#e49a4f",
-      "#f3e9dd",
-    ])
+    expect([...colors].sort()).toEqual(["#24201c", "#c94a3f", "#c96f45", "#e49a4f", "#f3e9dd"])
   })
 
   it("shares the generated icon with both product brand areas", async () => {
@@ -72,5 +66,23 @@ describe("extension icon", () => {
     expect(popup).toContain('import iconUrl from "url:./assets/icon.png"')
     expect(popup).toContain('<img className="brand-mark" src={iconUrl} alt="" />')
     expect(popup).not.toContain('<span className="brand-mark"')
+  })
+
+  it("uses semantic icons for approved extension actions", async () => {
+    const root = resolve(import.meta.dirname, "..")
+    const popup = await readFile(resolve(root, "popup.tsx"), "utf8")
+    const sidepanel = await readFile(resolve(root, "src/sidepanel.tsx"), "utf8")
+    const options = await readFile(resolve(root, "options.tsx"), "utf8")
+
+    for (const name of ["settings", "distill", "panel", "favorite", "like", "dislike"]) {
+      expect(popup).toContain(`<Icon name="${name}" />`)
+    }
+    for (const name of ["refresh", "diff", "document"]) {
+      expect(sidepanel).toContain(`<Icon name="${name}" />`)
+    }
+    expect(options).toContain('<Icon name="settings" />')
+    expect(popup.match(/aria-pressed=/g)).toHaveLength(3)
+    expect(popup.match(/title=/g)).toHaveLength(3)
+    expect(sidepanel).toContain('title="刷新当前域名"')
   })
 })

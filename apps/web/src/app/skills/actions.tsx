@@ -1,5 +1,6 @@
 "use client"
 import { useState } from "react"
+import { Icon } from "../semantic-icon"
 type Version = { id: string; content: string; rationale: string; createdAt: number }
 export function SkillActions({
   id,
@@ -27,7 +28,12 @@ export function SkillActions({
     <div>
       <textarea rows={6} value={text} onChange={e => setText(e.target.value)} />
       <div className="actions">
-        <button onClick={() => patch({ content: text })}>保存新版本</button>
+        <button onClick={() => patch({ content: text })}>
+          <span className="icon-label">
+            <Icon name="save" />
+            保存新版本
+          </span>
+        </button>
         <button className="secondary" onClick={() => patch({ enabled: !enabled })}>
           {enabled ? "停用" : "启用"}
         </button>
@@ -45,7 +51,10 @@ export function SkillActions({
                 patch({ content: version.content, rationale: `restore ${version.id}` })
               }
             >
-              恢复
+              <span className="icon-label">
+                <Icon name="restore" />
+                恢复
+              </span>
             </button>
           </div>
         ))}

@@ -3,6 +3,7 @@
 import CodeMirror from "@uiw/react-codemirror"
 import { markdown } from "@codemirror/lang-markdown"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { Icon } from "../semantic-icon"
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import {
@@ -412,7 +413,10 @@ export function KnowledgeSkillExplorer({ initialSkills }: { initialSkills: Skill
                 <p>{skill.summary}</p>
               </div>
               <button className="restore-button" onClick={restore}>
-                恢复此版本
+                <span className="icon-label">
+                  <Icon name="restore" />
+                  恢复此版本
+                </span>
               </button>
             </header>
             <div className="skill-controls">

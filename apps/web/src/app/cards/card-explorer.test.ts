@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
-import {
-  filterCards,
-  groupCardsByUpdate,
-  latestCardUpdate,
-  toggleExpanded,
-} from "./card-explorer"
+import { filterCards, groupCardsByUpdate, latestCardUpdate, toggleExpanded } from "./card-explorer"
 
 const cards = [
   { id: "one", favorite: true, preference: "like" as const },
@@ -36,9 +31,9 @@ describe("card explorer state", () => {
         ],
       }),
     ).toBe(Date.parse("2026-07-21T08:00:00.000Z"))
-    expect(
-      latestCardUpdate({ createdAt: "2026-07-18T08:00:00.000Z", versions: [] }),
-    ).toBe(Date.parse("2026-07-18T08:00:00.000Z"))
+    expect(latestCardUpdate({ createdAt: "2026-07-18T08:00:00.000Z", versions: [] })).toBe(
+      Date.parse("2026-07-18T08:00:00.000Z"),
+    )
   })
 
   it("groups cards by local update day and orders newest first", () => {
@@ -113,5 +108,18 @@ describe("card explorer state", () => {
     expect(source).not.toContain('className="timeline-card-node"')
     expect(source).toContain("feedback(card")
     expect(source).toContain("toggleExpanded(current, card.id)")
+  })
+
+  it("renders favorite and preference feedback as accessible icon-only controls", () => {
+    const source = readFileSync(new URL("./card-explorer.tsx", import.meta.url), "utf8")
+
+    for (const name of ["favorite", "like", "dislike"]) {
+      expect(source).toContain(`<Icon name="${name}" />`)
+    }
+    expect(source).toContain("aria-pressed={card.favorite}")
+    expect(source).toContain('aria-pressed={card.preference === "like"}')
+    expect(source).toContain('aria-pressed={card.preference === "dislike"}')
+    expect(source.match(/aria-label=/g)).toHaveLength(3)
+    expect(source.match(/title=/g)).toHaveLength(3)
   })
 })

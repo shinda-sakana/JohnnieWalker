@@ -4,6 +4,7 @@ import { api } from "./src/api"
 import { captureCurrentDocument } from "./src/document-capture"
 import { extractCurrentPage } from "./src/extract"
 import { uploadSnapshot } from "./src/snapshot-upload"
+import { Icon } from "./src/icon"
 import iconUrl from "url:./assets/icon.png"
 import "./style.css"
 
@@ -81,7 +82,10 @@ export default function Popup() {
           className="text-button"
           onClick={() => chrome.tabs.create({ url: "http://127.0.0.1:3000/knowledge-skills" })}
         >
-          管理后台
+          <span className="icon-label">
+            <Icon name="settings" />
+            管理后台
+          </span>
         </button>
       </header>
 
@@ -105,10 +109,16 @@ export default function Popup() {
         </label>
         <div className="panel-actions">
           <button className="primary" disabled={busy || !online} onClick={distill}>
-            {busy ? "正在创建快照…" : "开始蒸馏"}
+            <span className="icon-label">
+              <Icon name="distill" />
+              {busy ? "正在创建快照…" : "开始蒸馏"}
+            </span>
           </button>
           <button className="secondary" onClick={openPanel}>
-            打开知识侧边栏
+            <span className="icon-label">
+              <Icon name="panel" />
+              打开知识侧边栏
+            </span>
           </button>
         </div>
         {error && (
@@ -135,29 +145,35 @@ export default function Popup() {
           </div>
           <footer>
             <button
-              className={card.favorite ? "active" : ""}
+              className={`icon-only ${card.favorite ? "active" : ""}`}
               aria-label={card.favorite ? "取消收藏" : "收藏"}
+              title={card.favorite ? "取消收藏" : "收藏"}
+              aria-pressed={card.favorite}
               onClick={() => feedback(card, { favorite: !card.favorite })}
             >
-              收藏
+              <Icon name="favorite" />
             </button>
             <button
-              className={card.preference === "like" ? "active" : ""}
-              aria-label="喜欢"
+              className={`icon-only ${card.preference === "like" ? "active" : ""}`}
+              aria-label={card.preference === "like" ? "取消点赞" : "点赞"}
+              title={card.preference === "like" ? "取消点赞" : "点赞"}
+              aria-pressed={card.preference === "like"}
               onClick={() =>
                 feedback(card, { preference: card.preference === "like" ? null : "like" })
               }
             >
-              有帮助
+              <Icon name="like" />
             </button>
             <button
-              className={card.preference === "dislike" ? "active" : ""}
-              aria-label="不喜欢"
+              className={`icon-only ${card.preference === "dislike" ? "active" : ""}`}
+              aria-label={card.preference === "dislike" ? "取消点踩" : "点踩"}
+              title={card.preference === "dislike" ? "取消点踩" : "点踩"}
+              aria-pressed={card.preference === "dislike"}
               onClick={() =>
                 feedback(card, { preference: card.preference === "dislike" ? null : "dislike" })
               }
             >
-              需改进
+              <Icon name="dislike" />
             </button>
           </footer>
         </article>

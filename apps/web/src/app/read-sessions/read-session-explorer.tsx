@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { Icon } from "../semantic-icon"
 import { mergeLiveDetail, mergeSessionSnapshot, shouldFollowTimeline } from "./live-session"
 import { ExplorationVisualizer } from "./exploration-visualizer"
 import type { ExplorationNode } from "./exploration-tree"
@@ -325,7 +326,10 @@ export function ReadSessionExplorer({ initialSessions }: { initialSessions: Sess
                   )}
                 </div>
                 <button disabled={busy} onClick={rerun}>
-                  {busy ? "正在创建…" : "使用原快照重跑"}
+                  <span className="icon-label">
+                    <Icon name="refresh" />
+                    {busy ? "正在创建…" : "使用原快照重跑"}
+                  </span>
                 </button>
               </div>
               <div className="session-metrics">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { api, type DistillSession, type DomainSkillPreview } from "./api"
 import { sessionStatusView } from "./session-status"
+import { Icon } from "./icon"
 import "./sidepanel.css"
 
 export default function SidePanel() {
@@ -92,8 +93,13 @@ export default function SidePanel() {
           <span className="eyebrow">{domain || "当前标签页"}</span>
           <h1>萃取知识</h1>
         </div>
-        <button className="icon-button" onClick={() => refresh()} aria-label="刷新当前域名">
-          刷新
+        <button
+          className="icon-button icon-only"
+          onClick={() => refresh()}
+          aria-label="刷新当前域名"
+          title="刷新当前域名"
+        >
+          <Icon name="refresh" />
         </button>
       </header>
 
@@ -122,10 +128,16 @@ export default function SidePanel() {
 
       <nav className="view-tabs" aria-label="知识查看方式">
         <button className={mode === "diff" ? "active" : ""} onClick={() => setMode("diff")}>
-          本次变化
+          <span className="icon-label">
+            <Icon name="diff" />
+            本次变化
+          </span>
         </button>
         <button className={mode === "document" ? "active" : ""} onClick={() => setMode("document")}>
-          当前文档
+          <span className="icon-label">
+            <Icon name="document" />
+            当前文档
+          </span>
         </button>
       </nav>
 
