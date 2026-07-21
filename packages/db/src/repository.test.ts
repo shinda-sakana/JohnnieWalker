@@ -34,6 +34,56 @@ describe("DistillDatabase", () => {
   beforeEach(() => {
     db = createDatabase(":memory:")
   })
+
+  it("retrieves current cards and cross-domain Skill chunks by generated keywords", () => {
+    const job = db.createJob({
+      title: "Seed",
+      url: "https://seed.example",
+      content: "A sufficiently long seed page for keyword retrieval.",
+    })
+    const [card] = db.completeJob(job.id, [
+      {
+        title: "React Fiber updateQueue",
+        summary: "Concurrent update scheduling",
+        keyPoints: ["Queues pending updates"],
+        tags: ["React"],
+      },
+    ])
+    const other = db.applyDomainSkillVersion({
+      domain: "other.example",
+      slug: "fiber",
+      name: "Fiber internals",
+      summary: "React scheduling",
+      files: { "SKILL.md": "# Fiber\n\nupdateQueue stores pending concurrent updates." },
+      sourceUrl: "https://other.example/fiber",
+      changeSummary: "create",
+    })
+    const trigger = db.applyDomainSkillVersion({
+      domain: "trigger.example",
+      slug: "trigger",
+      name: "Trigger",
+      summary: "Trigger",
+      files: { "SKILL.md": "# Trigger" },
+      sourceUrl: "https://trigger.example",
+      changeSummary: "create",
+    })
+
+    expect(db.findCardsByKeywords(["fiber", "updateQueue"], { topK: 3 })[0]).toMatchObject({
+      cardId: card.id,
+      versionId: db.listCardVersions(card.id)[0].id,
+    })
+    expect(
+      db.findKnowledgeByKeywords(["pending", "updateQueue"], {
+        topK: 3,
+        excludeSkillId: trigger.skill.id,
+      })[0],
+    ).toMatchObject({ skillId: other.skill.id, versionId: other.version!.id })
+  })
+  it("reports no scheduled retry after the database is closed", () => {
+    db.close()
+    expect(db.nextKnowledgeSkillAttemptAt()).toBeUndefined()
+    db = createDatabase(":memory:")
+  })
   afterEach(() => db.close())
 
   it("stores cards and mutually exclusive preference feedback", () => {

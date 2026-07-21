@@ -11,6 +11,8 @@ type SettingsResponse = {
   apiKeyConfigured: boolean
   apiKeyHint: string
   model: string
+  embeddingModel: string
+  retrievalMode: "embedding" | "keywords"
   baseURL: string
 }
 
@@ -35,6 +37,7 @@ export default function Settings() {
   const [model, setModel] = useState("deepseek-chat")
   const [customModel, setCustomModel] = useState("")
   const [baseURL, setBaseURL] = useState("https://api.deepseek.com")
+  const [embeddingModel, setEmbeddingModel] = useState("")
   const [apiKey, setApiKey] = useState("")
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false)
   const [apiKeyHint, setApiKeyHint] = useState("")
@@ -58,6 +61,7 @@ export default function Settings() {
         setModel(value.model)
         if (!modelOptions.some(option => option.id === value.model)) setCustomModel(value.model)
         setBaseURL(value.baseURL)
+        setEmbeddingModel(value.embeddingModel)
         setApiKeyConfigured(value.apiKeyConfigured)
         setApiKeyHint(value.apiKeyHint)
       })
@@ -79,6 +83,7 @@ export default function Settings() {
           similarityThreshold,
           topK,
           model: customModel.trim() || model,
+          embeddingModel: embeddingModel.trim(),
           baseURL,
           ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
         }),
@@ -196,6 +201,21 @@ export default function Settings() {
                 onChange={event => setBaseURL(event.target.value)}
               />
               <small>兼容 OpenAI Chat Completions 的服务地址。</small>
+            </div>
+
+            <div className="settings-field">
+              <label htmlFor="embedding-model">
+                Embedding 模型 <span>可选</span>
+              </label>
+              <input
+                id="embedding-model"
+                value={embeddingModel}
+                onChange={event => setEmbeddingModel(event.target.value)}
+                placeholder="例如 text-embedding-3-small"
+              />
+              <small>
+                配置后使用同一兼容服务执行向量检索；留空则由当前大模型生成检索词并进行关键词匹配。
+              </small>
             </div>
           </section>
 

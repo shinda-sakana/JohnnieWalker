@@ -197,6 +197,93 @@ describe("business services", () => {
     expect(result.domainSkillChanges[0].diff.some(part => part.type === "added")).toBe(true)
   })
 
+  it("supplies only normalized current-domain skills to distillation", async () => {
+    const { db } = setup()
+    db.applyDomainSkillVersion({
+      domain: "example.com",
+      slug: "same-root",
+      name: "Same root",
+      summary: "Visible to example.com subdomains",
+      files: { "SKILL.md": "# Same root\n" },
+      sourceUrl: "https://www.example.com/source",
+      changeSummary: "Created",
+    })
+    db.applyDomainSkillVersion({
+      domain: "other.test",
+      slug: "other-root",
+      name: "Other root",
+      summary: "Must remain isolated",
+      files: { "SKILL.md": "# Other root\n" },
+      sourceUrl: "https://other.test/source",
+      changeSummary: "Created",
+    })
+    const distill = vi.fn(async (prompt: string) => {
+      expect(prompt).toContain("Same root")
+      expect(prompt).not.toContain("Other root")
+      return {
+        skillOperations: [
+          {
+            operation: "create" as const,
+            slug: "new-topic",
+            name: "New topic",
+            summary: "New durable topic",
+            files: { "SKILL.md": "# New topic\n" },
+            changeSummary: "Created new topic",
+          },
+        ],
+      }
+    })
+    const services = createServices(db, { ...model, distill }, { materialize: async () => "test" })
+
+    await services.distillPage({
+      title: "Subdomain page",
+      url: "https://docs.example.com/page",
+      content: "A sufficiently long readable page body.",
+    })
+    expect(distill).toHaveBeenCalledOnce()
+  })
+
+  it("rejects an update targeting a skill from another normalized root domain", async () => {
+    const { db } = setup()
+    const foreign = db.applyDomainSkillVersion({
+      domain: "other.test",
+      slug: "foreign",
+      name: "Foreign",
+      summary: "Foreign domain knowledge",
+      files: { "SKILL.md": "# Foreign\n" },
+      sourceUrl: "https://other.test/source",
+      changeSummary: "Created",
+    }).skill
+    const services = createServices(
+      db,
+      {
+        ...model,
+        async distill() {
+          return {
+            skillOperations: [
+              {
+                operation: "update" as const,
+                skillId: foreign.id,
+                files: { "SKILL.md": "# Cross-domain overwrite\n" },
+                changeSummary: "Invalid cross-domain update",
+              },
+            ],
+          }
+        },
+      },
+      { materialize: async () => "test" },
+    )
+
+    await expect(
+      services.distillPage({
+        title: "Current domain page",
+        url: "https://docs.example.com/page",
+        content: "A sufficiently long readable page body.",
+      }),
+    ).rejects.toThrow("Domain skill mutation target is invalid")
+    expect(db.getDomainSkillById(foreign.id)?.currentVersion.files["SKILL.md"]).toBe("# Foreign\n")
+  })
+
   it("inherits name and summary when an update omits unchanged metadata", async () => {
     const { db } = setup()
     const existing = db.applyDomainSkillVersion({

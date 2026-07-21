@@ -11,6 +11,7 @@ describe("model config", () => {
       DEEPSEEK_API_KEY: "sk-environment-secret",
       DEEPSEEK_MODEL: "deepseek-reasoner",
       DEEPSEEK_BASE_URL: "https://api.deepseek.com",
+      DEEPSEEK_EMBEDDING_MODEL: "text-embedding-compatible",
     })
 
     expect(config).toMatchObject({
@@ -18,7 +19,22 @@ describe("model config", () => {
       apiKeyConfigured: true,
       apiKeyHint: "cret",
       model: "deepseek-reasoner",
+      embeddingModel: "text-embedding-compatible",
     })
+  })
+
+  it("persists and can clear an optional embedding model", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "browser-distill-model-")), "model.json")
+    writeModelConfig(path, {
+      apiKey: "sk-local-secret",
+      model: "chat-model",
+      embeddingModel: "embedding-model",
+      baseURL: "https://compatible.example/v1",
+    })
+    expect(readModelConfig(path).embeddingModel).toBe("embedding-model")
+
+    writeModelConfig(path, { embeddingModel: "" })
+    expect(readModelConfig(path).embeddingModel).toBe("")
   })
 
   it("preserves an existing key when an update omits apiKey", () => {
@@ -34,6 +50,7 @@ describe("model config", () => {
     expect(stored).toEqual({
       apiKey: "sk-local-secret",
       model: "deepseek-reasoner",
+      embeddingModel: "",
       baseURL: "https://api.deepseek.com",
     })
   })

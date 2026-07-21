@@ -2,13 +2,25 @@ import { describe, expect, it } from "vitest"
 import { domainDistillResultSchema, knowledgeCardSchema, pageInputSchema } from "./index"
 
 describe("shared contracts", () => {
-  it("accepts a skill-only distillation result and rejects card output", () => {
-    expect(domainDistillResultSchema.parse({ skillOperations: [] })).toEqual({
-      skillOperations: [],
-    })
+  it("requires at least one skill mutation and rejects card output", () => {
+    expect(domainDistillResultSchema.safeParse({ skillOperations: [] }).success).toBe(false)
     expect(() =>
       domainDistillResultSchema.parse({ cards: [], skillOperations: [] }),
     ).toThrow()
+  })
+
+  it("rejects unchanged domain skill operations", () => {
+    expect(
+      domainDistillResultSchema.safeParse({
+        skillOperations: [
+          {
+            operation: "unchanged",
+            skillId: "existing-skill-id",
+            changeSummary: "Source is unrelated",
+          },
+        ],
+      }).success,
+    ).toBe(false)
   })
 
   it("rejects a page without readable content", () => {

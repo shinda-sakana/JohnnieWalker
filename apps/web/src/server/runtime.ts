@@ -23,11 +23,15 @@ function makeRuntime() {
   const db = createDatabase(path)
   const model = createDeepSeekGateway()
   if (!model.reconcile) throw new Error("The configured model does not support card reconciliation")
-  const embeddingModel = model.embeddingModel ?? "deepseek-embedding"
+  const embeddingModel = model.embeddingModel
   const cardEvents = (globalRuntime.__browserDistillCardEvents ??= createCardEventHub())
   const cardWorker = createCardWorker({
     db,
-    model: { embedMany: model.embedMany, reconcile: model.reconcile },
+    model: {
+      embedMany: model.embedMany,
+      retrievalTerms: model.retrievalTerms,
+      reconcile: model.reconcile,
+    },
     embeddingModel,
     onPublished: cardEvents.publish,
   })
@@ -44,6 +48,7 @@ function makeRuntime() {
   const queued = new Set(db.listKnowledgeSkillQueue().map(item => item.skillId))
   for (const skill of db.listDomainSkills()) {
     if (
+      embeddingModel &&
       !queued.has(skill.id) &&
       !db.knowledgeRetriever.hasCompleteSkillIndex(skill.currentVersion, embeddingModel)
     )

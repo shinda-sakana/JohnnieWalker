@@ -10,7 +10,26 @@ import type {
   Settings,
 } from "@browser-distill/shared"
 export * from "./knowledge-retrieval"
-import { KnowledgeRetriever } from "./knowledge-retrieval"
+import {
+  chunkKnowledgeSkill,
+  KnowledgeRetriever,
+  type CardCandidate,
+  type KnowledgeCandidate,
+} from "./knowledge-retrieval"
+
+function keywordTerms(values: string[]) {
+  return [
+    ...new Set(
+      values.map(value => value.normalize("NFKC").trim().toLocaleLowerCase()).filter(Boolean),
+    ),
+  ]
+}
+
+function keywordDistance(text: string, terms: string[]) {
+  const normalized = text.normalize("NFKC").toLocaleLowerCase()
+  const matched = terms.filter(term => normalized.includes(term)).length
+  return matched ? 1 - matched / terms.length : undefined
+}
 
 type CardDraft = Omit<KnowledgeCard, "id" | "favorite" | "preference" | "createdAt">
 export type StoredCard = KnowledgeCard & { id: string }
@@ -44,7 +63,7 @@ export type CardWorkerMutation =
       card: CardDraft
       changeReason: string
       sources: Array<{ skillId: string; skillVersionId: string }>
-      embedding: { model: string; vector: number[] }
+      embedding?: { model: string; vector: number[] }
     }
   | {
       operation: "revise"
@@ -53,7 +72,7 @@ export type CardWorkerMutation =
       card: CardDraft
       changeReason: string
       sources: Array<{ skillId: string; skillVersionId: string }>
-      embedding: { model: string; vector: number[] }
+      embedding?: { model: string; vector: number[] }
     }
   | {
       operation: "archive"
@@ -402,6 +421,69 @@ export class DistillDatabase {
       createdAt: new Date(row.created_at).toISOString(),
     }))
   }
+  findCardsByKeywords(values: string[], options: { topK?: number } = {}): CardCandidate[] {
+    const terms = keywordTerms(values)
+    const topK = options.topK ?? 5
+    if (!terms.length) return []
+    if (!Number.isInteger(topK) || topK < 1 || topK > 50)
+      throw new Error("Top-K must be an integer between 1 and 50")
+    return this.listCards()
+      .flatMap(card => {
+        const version = this.listCardVersions(card.id).at(-1)
+        if (!version) return []
+        const text = [card.title, card.summary, ...card.keyPoints, ...card.tags].join("\n")
+        const distance = keywordDistance(text, terms)
+        if (distance === undefined) return []
+        return [
+          {
+            cardId: card.id,
+            versionId: version.id,
+            domain: this.listCardSources(card.id)[0]?.domain ?? "",
+            text,
+            distance,
+          },
+        ]
+      })
+      .sort(
+        (left, right) => left.distance - right.distance || left.cardId.localeCompare(right.cardId),
+      )
+      .slice(0, topK)
+  }
+
+  findKnowledgeByKeywords(
+    values: string[],
+    options: { topK?: number; excludeSkillId?: string } = {},
+  ): KnowledgeCandidate[] {
+    const terms = keywordTerms(values)
+    const topK = options.topK ?? 5
+    if (!terms.length) return []
+    if (!Number.isInteger(topK) || topK < 1 || topK > 50)
+      throw new Error("Top-K must be an integer between 1 and 50")
+    return this.listDomainSkills()
+      .filter(skill => skill.id !== options.excludeSkillId)
+      .flatMap(skill =>
+        chunkKnowledgeSkill(skill.currentVersion).flatMap(chunk => {
+          const distance = keywordDistance(chunk.text, terms)
+          return distance === undefined
+            ? []
+            : [
+                {
+                  chunkId: chunk.id,
+                  skillId: chunk.skillId,
+                  versionId: chunk.versionId,
+                  path: chunk.path,
+                  text: chunk.text,
+                  distance,
+                },
+              ]
+        }),
+      )
+      .sort(
+        (left, right) =>
+          left.distance - right.distance || left.chunkId.localeCompare(right.chunkId),
+      )
+      .slice(0, topK)
+  }
   listCardVersions(cardId: string): KnowledgeCardVersion[] {
     return (
       this.sqlite
@@ -611,6 +693,15 @@ export class DistillDatabase {
         .all() as any[]
     ).map(row => this.mapKnowledgeSkillQueue(row))
   }
+  nextKnowledgeSkillAttemptAt() {
+    if (!this.sqlite.open) return undefined
+    const row = this.sqlite
+      .prepare(
+        "SELECT MIN(next_attempt_at) nextAttemptAt FROM knowledge_skill_queue WHERE status='retry_wait' AND next_attempt_at IS NOT NULL",
+      )
+      .get() as { nextAttemptAt: number | null }
+    return row.nextAttemptAt ?? undefined
+  }
   leaseKnowledgeSkillChange(now: number, leaseMs: number): KnowledgeSkillLease | undefined {
     return this.sqlite.transaction(() => {
       this.sqlite
@@ -759,10 +850,11 @@ export class DistillDatabase {
         ].join("\n")
         const domain = this.getDomainSkillById(mutation.sources[0].skillId)?.domain
         if (!domain) throw new Error("Card provenance Skill not found")
-        this.knowledgeRetriever.indexCard(
-          { id: cardId, versionId, domain, text },
-          mutation.embedding,
-        )
+        if (mutation.embedding)
+          this.knowledgeRetriever.indexCard(
+            { id: cardId, versionId, domain, text },
+            mutation.embedding,
+          )
       }
       if (!this.completeKnowledgeSkillChange(lease.skillId, lease.generation, lease.leaseToken))
         throw new Error("Card worker lease completion lost ownership")

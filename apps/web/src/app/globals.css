@@ -343,6 +343,58 @@ select {
   columns: 3 300px;
   column-gap: 16px;
 }
+.knowledge-timeline {
+  display: grid;
+  gap: 28px;
+}
+.timeline-group {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+.timeline-group-label {
+  padding-top: 22px;
+  text-align: right;
+}
+.timeline-group-label time {
+  color: var(--muted);
+  font:
+    650 11px "Geist Mono",
+    "Cascadia Code",
+    monospace;
+  letter-spacing: 0.02em;
+}
+.timeline-group-node {
+  position: relative;
+  min-width: 0;
+  padding-left: 28px;
+}
+.timeline-group-node::before {
+  position: absolute;
+  top: 0;
+  bottom: -28px;
+  left: 6px;
+  width: 1px;
+  background: linear-gradient(var(--line-strong), var(--line));
+  content: "";
+}
+.timeline-group:last-child .timeline-group-node::before {
+  bottom: 22px;
+}
+.timeline-group-node::after {
+  position: absolute;
+  top: 22px;
+  left: 1px;
+  z-index: 1;
+  width: 11px;
+  height: 11px;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--background);
+  content: "";
+}
 .knowledge-card {
   display: inline-block;
   width: 100%;
@@ -353,6 +405,33 @@ select {
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: 0 10px 28px rgba(64, 47, 35, 0.055);
+}
+
+@media (max-width: 720px) {
+  .knowledge-timeline {
+    gap: 22px;
+  }
+  .timeline-group {
+    grid-template-columns: 70px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .timeline-group-label {
+    padding-top: 20px;
+  }
+  .timeline-group-label time {
+    font-size: 9px;
+  }
+  .timeline-group-node {
+    padding-left: 20px;
+  }
+  .timeline-group-node::before {
+    left: 4px;
+  }
+  .timeline-group-node::after {
+    left: 0;
+    width: 9px;
+    height: 9px;
+  }
 }
 .knowledge-card > header {
   display: flex;

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 
 type Card = {
   id: string
+  createdAt?: string
   title: string
   summary: string
   keyPoints: string[]
@@ -33,6 +34,72 @@ export function toggleExpanded(current: Set<string>, id: string) {
   const next = new Set(current)
   next.has(id) ? next.delete(id) : next.add(id)
   return next
+}
+
+type TimelineCard = {
+  id: string
+  createdAt?: string
+  versions: Array<{ createdAt: string }>
+}
+
+function validTimestamp(value?: string) {
+  if (!value) return undefined
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) ? timestamp : undefined
+}
+
+export function latestCardUpdate(card: Omit<TimelineCard, "id">) {
+  const versionTimes = card.versions
+    .map(version => validTimestamp(version.createdAt))
+    .filter((value): value is number => value !== undefined)
+  return versionTimes.length ? Math.max(...versionTimes) : validTimestamp(card.createdAt)
+}
+
+function localDayKey(timestamp: number) {
+  const date = new Date(timestamp)
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
+
+export function groupCardsByUpdate<T extends TimelineCard>(cards: T[], now = Date.now()) {
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const yesterday = new Date(today)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  })
+  const groups = new Map<
+    string,
+    { key: string; label: string; timestamp?: number; cards: T[] }
+  >()
+  const sorted = [...cards].sort(
+    (left, right) =>
+      (latestCardUpdate(right) ?? Number.NEGATIVE_INFINITY) -
+      (latestCardUpdate(left) ?? Number.NEGATIVE_INFINITY),
+  )
+  for (const card of sorted) {
+    const timestamp = latestCardUpdate(card)
+    const key = timestamp === undefined ? "unknown" : localDayKey(timestamp)
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        label:
+          timestamp === undefined
+            ? "未知时间"
+            : key === localDayKey(today.getTime())
+              ? "今天"
+              : key === localDayKey(yesterday.getTime())
+                ? "昨天"
+                : dateFormatter.format(timestamp),
+        timestamp,
+        cards: [],
+      })
+    }
+    groups.get(key)!.cards.push(card)
+  }
+  return [...groups.values()]
 }
 
 export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
@@ -77,6 +144,7 @@ export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
   }
 
   const visible = useMemo(() => filterCards(cards, filter), [cards, filter])
+  const timeline = useMemo(() => groupCardsByUpdate(visible), [visible])
   return (
     <>
       <div className="card-toolbar">
@@ -105,9 +173,18 @@ export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
         </p>
       )}
       {visible.length ? (
-        <div className="knowledge-masonry">
-          {visible.map(card => (
-            <article className="knowledge-card" key={card.id}>
+        <div className="knowledge-timeline">
+          {timeline.map(group => (
+            <section className="timeline-group" key={group.key}>
+              <header className="timeline-group-label">
+                <time dateTime={group.timestamp ? new Date(group.timestamp).toISOString() : undefined}>
+                  {group.label}
+                </time>
+              </header>
+              <div className="timeline-group-node">
+                <div className="knowledge-masonry">
+                  {group.cards.map(card => (
+                    <article className="knowledge-card" key={card.id}>
               <header>
                 <h2>{card.title}</h2>
                 {card.favorite && <span className="favorite-label">已收藏</span>}
@@ -187,7 +264,11 @@ export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
                   ))}
                 </div>
               </footer>
-            </article>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            </section>
           ))}
         </div>
       ) : (

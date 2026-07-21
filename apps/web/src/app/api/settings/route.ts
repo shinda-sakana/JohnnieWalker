@@ -9,6 +9,7 @@ export { OPTIONS }
 const updateSchema = settingsSchema.extend({
   apiKey: z.string().trim().max(500).optional(),
   model: z.string().trim().min(1).max(200),
+  embeddingModel: z.string().trim().max(200).optional(),
   baseURL: z.string().trim().url().max(500),
 })
 
@@ -28,6 +29,7 @@ export async function PATCH(request: Request) {
     const model = writeModelConfig(undefined, {
       apiKey: input.apiKey || undefined,
       model: input.model,
+      embeddingModel: input.embeddingModel,
       baseURL: input.baseURL,
     })
     await resetRuntime()

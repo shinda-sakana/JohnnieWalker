@@ -113,6 +113,37 @@ describe("card worker", () => {
     )
   })
 
+  it("uses model-generated keyword retrieval and creates a vectorless card without embeddings", async () => {
+    const { db, skill, version } = setup()
+    const embedMany = vi.fn(async () => {
+      throw new Error("embedding should not run")
+    })
+    const retrievalTerms = vi.fn(async () => ["persisted", "fact"])
+    const worker = createCardWorker({
+      db,
+      model: {
+        embedMany,
+        retrievalTerms,
+        reconcile: vi.fn(async () => ({
+          decisions: [
+            {
+              operation: "create" as const,
+              card: { title: "Persisted fact", summary: "Fact", keyPoints: ["Kept"], tags: [] },
+              changeReason: "new knowledge",
+              supportingSkills: [{ skillId: skill.id, skillVersionId: version.id }],
+            },
+          ],
+        })),
+      },
+    })
+
+    await worker.runOne()
+    expect(retrievalTerms).toHaveBeenCalledOnce()
+    expect(embedMany).not.toHaveBeenCalled()
+    expect(db.listCards()).toMatchObject([{ title: "Persisted fact" }])
+    expect(db.listKnowledgeSkillQueue()).toEqual([])
+  })
+
   it("retries model failures with capped exponential delay and no abandonment", async () => {
     const { db } = setup()
     const worker = createCardWorker({
@@ -680,6 +711,88 @@ describe("card worker", () => {
       clock = task.nextAttemptAt!
     }
     expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({ attempts: 40 })
+  })
+
+  it("schedules and wakes the earliest retry without another Skill change", async () => {
+    const { db } = setup()
+    let clock = 100
+    let scheduled: (() => void) | undefined
+    const clearRetry = vi.fn()
+    const embedMany = vi
+      .fn<(values: string[]) => Promise<number[][]>>()
+      .mockRejectedValueOnce(new Error("temporary embedding failure"))
+      .mockImplementation(async values => values.map(() => [1, 0]))
+    const worker = createCardWorker({
+      db,
+      model: {
+        embedMany,
+        reconcile: vi.fn(async () => ({
+          decisions: [{ operation: "unchanged" as const, reason: "done" }],
+        })),
+      },
+      embeddingModel: "test",
+      now: () => clock,
+      retryBaseMs: 10,
+      retryMaxMs: 10,
+      scheduleRetry: (callback, delay) => {
+        expect(delay).toBe(10)
+        scheduled = callback
+        return callback
+      },
+      clearRetry,
+    })
+
+    worker.wake()
+    await new Promise(resolve => setImmediate(resolve))
+    expect(db.listKnowledgeSkillQueue()[0]).toMatchObject({ status: "retry_wait" })
+    clock = 110
+    scheduled!()
+    await new Promise(resolve => setImmediate(resolve))
+    await worker.stop()
+    expect(embedMany).toHaveBeenCalledTimes(2)
+    expect(db.listKnowledgeSkillQueue()).toEqual([])
+  })
+
+  it("clears a scheduled retry when the worker stops", async () => {
+    const { db } = setup()
+    const clearRetry = vi.fn()
+    const worker = createCardWorker({
+      db,
+      model: {
+        embedMany: vi.fn(async () => {
+          throw new Error("still unavailable")
+        }),
+        reconcile: vi.fn(),
+      },
+      embeddingModel: "test",
+      now: () => 100,
+      scheduleRetry: callback => callback,
+      clearRetry,
+    })
+    worker.wake()
+    await new Promise(resolve => setImmediate(resolve))
+    await worker.stop()
+    expect(clearRetry).toHaveBeenCalledOnce()
+  })
+
+  it("does not inspect retry state after stop begins during an active attempt", async () => {
+    const { db } = setup()
+    let rejectEmbedding: (error: Error) => void = () => undefined
+    const embedding = new Promise<number[][]>((_resolve, reject) => {
+      rejectEmbedding = reject
+    })
+    const nextAttempt = vi.spyOn(db, "nextKnowledgeSkillAttemptAt")
+    const worker = createCardWorker({
+      db,
+      model: { embedMany: vi.fn(() => embedding), reconcile: vi.fn() },
+      embeddingModel: "test",
+    })
+    worker.wake()
+    await new Promise(resolve => setImmediate(resolve))
+    const stopped = worker.stop()
+    rejectEmbedding(new Error("shutdown failure"))
+    await stopped
+    expect(nextAttempt).not.toHaveBeenCalled()
   })
 
   it("deleting one Skill keeps a card that still has another persisted Skill source", async () => {

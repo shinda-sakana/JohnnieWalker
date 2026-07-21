@@ -21,7 +21,8 @@ import {
 
 export interface ModelGateway {
   embeddingModel?: string
-  embedMany(values: string[]): Promise<number[][]>
+  embedMany?(values: string[]): Promise<number[][]>
+  retrievalTerms?(text: string): Promise<string[]>
   distill(prompt: string): Promise<DomainDistillResult>
   review(prompt: string): Promise<ReviewResult>
   reconcile?(prompt: string): Promise<CardReconciliationResult>
@@ -72,13 +73,6 @@ export function createServices(
           ),
         )
         const operations: DomainSkillMutationOperation[] = result.skillOperations.map(operation => {
-          if (operation.operation === "unchanged")
-            return {
-              operation: "unchanged",
-              skillId: operation.skillId,
-              slug: operation.slug,
-              changeSummary: operation.changeSummary,
-            }
           if (operation.operation === "create")
             return {
               operation: "create",

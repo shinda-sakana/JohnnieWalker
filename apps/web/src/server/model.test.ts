@@ -42,6 +42,29 @@ describe("DeepSeek model gateway", () => {
     expect(embedMany).toHaveBeenCalledWith({ model: embeddingModel, values: ["one", "two"] })
   })
 
+  it("generates normalized retrieval terms without an embedding model", async () => {
+    generateText.mockResolvedValue({
+      output: { terms: [" React Fiber ", "updateQueue", "React Fiber", ""] },
+    })
+
+    await expect(createDeepSeekGateway("test-key").retrievalTerms("Skill text")).resolves.toEqual([
+      "React Fiber",
+      "updateQueue",
+    ])
+    expect(generateText).toHaveBeenCalledWith(expect.objectContaining({ output: jsonOutput }))
+  })
+
+  it("gives reconciliation the exact supported operation shapes", async () => {
+    generateText.mockResolvedValue({
+      output: { decisions: [{ operation: "unchanged", reason: "already covered" }] },
+    })
+    await createDeepSeekGateway("test-key").reconcile!("Reconcile")
+    const prompt = generateText.mock.calls[0][0].prompt
+    expect(prompt).toContain('"operation":"create"')
+    expect(prompt).toContain('"operation":"unchanged"')
+    expect(prompt).toContain("Return at least one decision")
+  })
+
   it("uses the provider's JSON output instead of parsing malformed response text", async () => {
     const output = {
       skillOperations: [
@@ -175,13 +198,36 @@ describe("DeepSeek model gateway", () => {
     expect(generateText.mock.calls[1][0].prompt).toContain("Editorial checklist")
   })
 
-  it("skips editorial review when every skill operation is unchanged", async () => {
-    const output = {
-      skillOperations: [{ operation: "unchanged" as const, changeSummary: "No new knowledge" }],
+  it("retries legacy unchanged output and never offers unchanged in model instructions", async () => {
+    const valid = {
+      skillOperations: [
+        {
+          operation: "create" as const,
+          slug: "rag-guidance",
+          name: "RAG guidance",
+          summary: "Durable retrieval guidance",
+          files: { "SKILL.md": "# RAG guidance\n" },
+          changeSummary: "Created RAG guidance",
+        },
+      ],
     }
-    generateText.mockResolvedValueOnce({ output })
-    await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toEqual(output)
-    expect(generateText).toHaveBeenCalledOnce()
+    generateText
+      .mockResolvedValueOnce({
+        output: {
+          skillOperations: [
+            { operation: "unchanged", skillId: "unrelated", changeSummary: "Unrelated source" },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({ output: valid })
+      .mockResolvedValueOnce({ output: valid })
+
+    await expect(createDeepSeekGateway("test-key").distill("Distill")).resolves.toEqual(valid)
+    expect(generateText).toHaveBeenCalledTimes(3)
+    expect(generateText.mock.calls[1][0].prompt).toMatch(/previous response was invalid/i)
+    for (const call of generateText.mock.calls)
+      expect(call[0].prompt).not.toContain('"operation":"unchanged"')
+    expect(generateText.mock.calls[0][0].prompt).toMatch(/at least one.*create.*update/i)
   })
 
   it("falls back to a valid candidate when editorial review remains invalid", async () => {

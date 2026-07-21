@@ -4,12 +4,15 @@ import { dirname, resolve } from "node:path"
 export type ModelConfig = {
   apiKey: string
   model: string
+  embeddingModel: string
   baseURL: string
   apiKeyConfigured: boolean
   apiKeyHint: string
 }
 
-type ModelConfigInput = Partial<Pick<ModelConfig, "apiKey" | "model" | "baseURL">>
+type ModelConfigInput = Partial<
+  Pick<ModelConfig, "apiKey" | "model" | "embeddingModel" | "baseURL">
+>
 type ModelEnvironment = Record<string, string | undefined>
 
 export function modelConfigPath() {
@@ -32,11 +35,16 @@ export function readModelConfig(
   const stored = storedConfig(path)
   const apiKey = stored.apiKey?.trim() || environment.DEEPSEEK_API_KEY?.trim() || ""
   const model = stored.model?.trim() || environment.DEEPSEEK_MODEL?.trim() || "deepseek-chat"
+  const embeddingModel =
+    stored.embeddingModel !== undefined
+      ? stored.embeddingModel.trim()
+      : (environment.DEEPSEEK_EMBEDDING_MODEL?.trim() ?? "")
   const baseURL =
     stored.baseURL?.trim() || environment.DEEPSEEK_BASE_URL?.trim() || "https://api.deepseek.com"
   return {
     apiKey,
     model,
+    embeddingModel,
     baseURL,
     apiKeyConfigured: Boolean(apiKey),
     apiKeyHint: apiKey ? apiKey.slice(-4) : "",
@@ -48,6 +56,8 @@ export function writeModelConfig(path = modelConfigPath(), input: ModelConfigInp
   const next = {
     apiKey: input.apiKey?.trim() || current.apiKey,
     model: input.model?.trim() || current.model,
+    embeddingModel:
+      input.embeddingModel === undefined ? current.embeddingModel : input.embeddingModel.trim(),
     baseURL: input.baseURL?.trim() || current.baseURL,
   }
   mkdirSync(dirname(path), { recursive: true })
@@ -63,6 +73,8 @@ export function writeModelConfig(path = modelConfigPath(), input: ModelConfigInp
 export function publicModelConfig(config = readModelConfig()) {
   return {
     model: config.model,
+    embeddingModel: config.embeddingModel,
+    retrievalMode: config.embeddingModel ? ("embedding" as const) : ("keywords" as const),
     baseURL: config.baseURL,
     apiKeyConfigured: config.apiKeyConfigured,
     apiKeyHint: config.apiKeyHint,

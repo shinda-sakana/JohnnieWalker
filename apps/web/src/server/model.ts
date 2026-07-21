@@ -40,9 +40,7 @@ function normalizeDistillOutput(value: unknown) {
               changeSummary:
                 kind === "create"
                   ? `Created ${name || "skill"}`
-                  : kind === "update"
-                    ? `Updated ${name || "skill"}`
-                    : "No skill changes",
+                  : `Updated ${name || "skill"}`,
             }
           : {}),
       }
@@ -63,9 +61,14 @@ export function createDeepSeekModel(apiKey?: string) {
 
 export function createDeepSeekGateway(
   apiKey?: string,
-  embeddingModelName = process.env.DEEPSEEK_EMBEDDING_MODEL?.trim(),
-): ModelGateway {
+  embeddingModelName?: string,
+): ModelGateway & {
+  embedMany(values: string[]): Promise<number[][]>
+  retrievalTerms(text: string): Promise<string[]>
+} {
   const config = readModelConfig()
+  const resolvedEmbeddingModel =
+    embeddingModelName === undefined ? config.embeddingModel : embeddingModelName.trim()
   const resolvedKey = apiKey ?? config.apiKey
   const requireKey = () => {
     if (!resolvedKey) throw new Error("DEEPSEEK_API_KEY is not configured")
@@ -75,8 +78,8 @@ export function createDeepSeekGateway(
     baseURL: config.baseURL,
   })
   const model = provider.chat(config.model)
-  const embeddingModel = embeddingModelName
-    ? provider.embeddingModel(embeddingModelName)
+  const embeddingModel = resolvedEmbeddingModel
+    ? provider.embeddingModel(resolvedEmbeddingModel)
     : undefined
   const generateJson = async <T>(prompt: string, parse: (value: unknown) => T): Promise<T> => {
     let retryFeedback = ""
@@ -96,11 +99,11 @@ export function createDeepSeekGateway(
     }
     throw new Error("Model JSON generation failed")
   }
-  const distillOutputInstruction = `Return only JSON with this exact top-level shape: {"skillOperations":[{"operation":"create|update|unchanged","skillId":"required for update","slug":"required for create; optional for update/unchanged","name":"required for create; optional for update","summary":"required for create; optional for update","files":{"SKILL.md":"# Markdown","references/topic.md":"# Detail"},"changeSummary":"specific description of knowledge added, corrected, reorganized, or removed"}]}. Do not create or return knowledge cards or a cards field. For unchanged, omit files, name, summary, and slug. For create/update, include the complete desired file set and keep detailed knowledge in references loaded from SKILL.md with distill:ref fences. Updates may omit slug, name, and summary to retain the existing metadata.`
+  const distillOutputInstruction = `Return only JSON with this exact top-level shape: {"skillOperations":[{"operation":"create|update","skillId":"required for update","slug":"required for create; optional for update","name":"required for create; optional for update","summary":"required for create; optional for update","files":{"SKILL.md":"# Markdown","references/topic.md":"# Detail"},"changeSummary":"specific description of knowledge added, corrected, reorganized, or removed"}]}. Return at least one create or update operation. An unchanged or empty result is invalid. Do not create or return knowledge cards or a cards field. For create/update, include the complete desired file set and keep detailed knowledge in references loaded from SKILL.md with distill:ref fences. Updates may omit slug, name, and summary to retain the existing metadata.`
   const parseDistillResult = (value: unknown) =>
     domainDistillResultSchema.parse(normalizeDistillOutput(value))
   return {
-    embeddingModel: embeddingModelName,
+    embeddingModel: resolvedEmbeddingModel || undefined,
     async embedMany(values) {
       requireKey()
       if (!values.length) return []
@@ -109,14 +112,35 @@ export function createDeepSeekGateway(
       const result = await embedMany({ model: embeddingModel, values })
       return result.embeddings
     },
+    async retrievalTerms(text) {
+      requireKey()
+      return generateJson(
+        `Extract precise retrieval terms for matching this knowledge Skill against existing knowledge cards and other Skills. Include names, concepts, identifiers, and short phrases in the source language. Avoid generic words.\n\n${text}\n\nReturn only JSON as {"terms":["term"]}, with 3 to 16 unique terms.`,
+        value => {
+          const terms =
+            value && typeof value === "object" && Array.isArray((value as any).terms)
+              ? (value as any).terms
+              : undefined
+          if (!terms) throw new Error("Retrieval terms must be an array")
+          const normalized = [
+            ...new Set<string>(
+              (terms as unknown[])
+                .filter((term: unknown): term is string => typeof term === "string")
+                .map((term: string) => term.trim())
+                .filter((term: string) => term.length > 0 && term.length <= 100),
+            ),
+          ].slice(0, 16)
+          if (!normalized.length) throw new Error("Retrieval terms must not be empty")
+          return normalized
+        },
+      )
+    },
     async distill(prompt) {
       requireKey()
       const candidate = await generateJson(
         `${prompt}\n\n${distillOutputInstruction}`,
         parseDistillResult,
       )
-      if (!candidate.skillOperations.some(operation => operation.operation !== "unchanged"))
-        return candidate
       try {
         return await generateJson(
           `${buildSkillQualityReviewPrompt(prompt, candidate)}\n\n${distillOutputInstruction}`,
@@ -137,7 +161,7 @@ export function createDeepSeekGateway(
     async reconcile(prompt) {
       requireKey()
       return generateJson(
-        `${prompt}\n\nReturn only JSON as {"decisions":[...]}. Operations are create (card, changeReason, supportingSkills), revise (cardId, card, changeReason, supportingSkills), archive (cardId, reason), or unchanged (reason). supportingSkills entries require skillId and skillVersionId.`,
+        `${prompt}\n\nReturn at least one decision as strict JSON with top-level shape {"decisions":[...]}. Use exactly one of these shapes per decision: {"operation":"create","card":{"title":"...","summary":"...","keyPoints":["..."],"tags":["..."]},"changeReason":"...","supportingSkills":[{"skillId":"...","skillVersionId":"..."}]}; {"operation":"revise","cardId":"...","card":{"title":"...","summary":"...","keyPoints":["..."],"tags":["..."]},"changeReason":"...","supportingSkills":[{"skillId":"...","skillVersionId":"..."}]}; {"operation":"archive","cardId":"...","reason":"..."}; or {"operation":"unchanged","reason":"..."}. Never invent another operation name.`,
         value => cardReconciliationResultSchema.parse(value),
       )
     },

@@ -72,7 +72,7 @@ export const reviewResultSchema = z.object({
 })
 export const domainSkillOperationSchema = z
   .object({
-    operation: z.enum(["create", "update", "unchanged"]),
+    operation: z.enum(["create", "update"]),
     skillId: z
       .string()
       .nullish()
@@ -122,7 +122,7 @@ export const domainSkillOperationSchema = z
         message: "New skills require a summary",
         path: ["summary"],
       })
-    if (value.operation !== "unchanged" && !value.files?.["SKILL.md"])
+    if (!value.files?.["SKILL.md"])
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: "Changed skills require SKILL.md",
@@ -137,7 +137,7 @@ export const domainSkillOperationSchema = z
   })
 export const domainDistillResultSchema = z
   .object({
-    skillOperations: z.array(domainSkillOperationSchema),
+    skillOperations: z.array(domainSkillOperationSchema).min(1),
   })
   .strict()
 

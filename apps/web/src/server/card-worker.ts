@@ -10,24 +10,35 @@ import {
 } from "@browser-distill/shared"
 
 export type CardWorkerModel = {
-  embedMany(values: string[]): Promise<number[][]>
+  embedMany?(values: string[]): Promise<number[][]>
+  retrievalTerms?(text: string): Promise<string[]>
   reconcile(prompt: string): Promise<CardReconciliationResult>
 }
 
 export function createCardWorker(deps: {
   db: DistillDatabase
   model: CardWorkerModel
-  embeddingModel: string
+  embeddingModel?: string
   now?: () => number
   leaseMs?: number
   retryBaseMs?: number
   retryMaxMs?: number
+  scheduleRetry?: (callback: () => void, delay: number) => unknown
+  clearRetry?: (handle: unknown) => void
   onPublished?: () => void
 }) {
   const now = deps.now ?? Date.now
   const leaseMs = deps.leaseMs ?? 60_000
   const retryBaseMs = deps.retryBaseMs ?? 1_000
   const retryMaxMs = deps.retryMaxMs ?? 60_000
+  const scheduleRetry =
+    deps.scheduleRetry ??
+    ((callback: () => void, delay: number) => {
+      const timer = setTimeout(callback, delay)
+      timer.unref()
+      return timer
+    })
+  const clearRetry = deps.clearRetry ?? (handle => clearTimeout(handle as NodeJS.Timeout))
   const validateDuration = (name: string, value: number) => {
     if (
       !Number.isFinite(value) ||
@@ -44,6 +55,25 @@ export function createCardWorker(deps: {
   let flight: Promise<void> | undefined
   let stopped = false
   let wakeRequested = false
+  let retryHandle: unknown
+  const clearScheduledRetry = () => {
+    if (retryHandle === undefined) return
+    clearRetry(retryHandle)
+    retryHandle = undefined
+  }
+  const scheduleNextRetry = () => {
+    clearScheduledRetry()
+    if (stopped) return
+    const next = deps.db.nextKnowledgeSkillAttemptAt()
+    if (next === undefined) return
+    retryHandle = scheduleRetry(
+      () => {
+        retryHandle = undefined
+        wake()
+      },
+      Math.max(0, next - safeClock()),
+    )
+  }
   const safeClock = (reserve = 0) => {
     const value = now()
     if (!Number.isFinite(value)) return 0
@@ -67,8 +97,6 @@ export function createCardWorker(deps: {
       const version = deps.db.getDomainSkillVersion(skill.id, lease.targetVersionId)
       if (!version) throw new Error("Queued Skill version is not persisted")
       const chunks = chunkKnowledgeSkill(version)
-      const vectors = await deps.model.embedMany(chunks.map(chunk => chunk.text))
-      deps.db.knowledgeRetriever.indexSkill(version, { model: deps.embeddingModel, vectors })
       const settings = deps.db.getCardSettings()
       const merged = new Map<
         string,
@@ -78,25 +106,45 @@ export function createCardWorker(deps: {
         string,
         ReturnType<typeof deps.db.knowledgeRetriever.findSimilarKnowledge>[number]
       >()
-      for (const vector of vectors) {
-        const matches = deps.db.knowledgeRetriever.findSimilarCards(vector, {
-          model: deps.embeddingModel,
-          threshold: settings.similarityThreshold,
-          topK: settings.topK,
+      const useEmbeddings = Boolean(deps.embeddingModel && deps.model.embedMany)
+      if (useEmbeddings) {
+        const vectors = await deps.model.embedMany!(chunks.map(chunk => chunk.text))
+        deps.db.knowledgeRetriever.indexSkill(version, {
+          model: deps.embeddingModel!,
+          vectors,
         })
-        for (const match of matches) {
-          const current = merged.get(match.cardId)
-          if (!current || match.distance < current.distance) merged.set(match.cardId, match)
+        for (const vector of vectors) {
+          const matches = deps.db.knowledgeRetriever.findSimilarCards(vector, {
+            model: deps.embeddingModel,
+            threshold: settings.similarityThreshold,
+            topK: settings.topK,
+          })
+          for (const match of matches) {
+            const current = merged.get(match.cardId)
+            if (!current || match.distance < current.distance) merged.set(match.cardId, match)
+          }
+          for (const match of deps.db.knowledgeRetriever.findSimilarKnowledge(vector, {
+            model: deps.embeddingModel,
+            threshold: settings.similarityThreshold,
+            topK: settings.topK,
+            excludeSkillId: skill.id,
+          })) {
+            const current = relatedChunks.get(match.chunkId)
+            if (!current || match.distance < current.distance)
+              relatedChunks.set(match.chunkId, match)
+          }
         }
-        for (const match of deps.db.knowledgeRetriever.findSimilarKnowledge(vector, {
-          model: deps.embeddingModel,
-          threshold: settings.similarityThreshold,
+      } else {
+        if (!deps.model.retrievalTerms)
+          throw new Error("The configured model does not support keyword retrieval")
+        const terms = await deps.model.retrievalTerms(chunks.map(chunk => chunk.text).join("\n\n"))
+        for (const match of deps.db.findCardsByKeywords(terms, { topK: settings.topK }))
+          merged.set(match.cardId, match)
+        for (const match of deps.db.findKnowledgeByKeywords(terms, {
           topK: settings.topK,
           excludeSkillId: skill.id,
-        })) {
-          const current = relatedChunks.get(match.chunkId)
-          if (!current || match.distance < current.distance) relatedChunks.set(match.chunkId, match)
-        }
+        }))
+          relatedChunks.set(match.chunkId, match)
       }
       const similarCards = [...merged.values()]
         .sort(
@@ -133,16 +181,19 @@ export function createCardWorker(deps: {
       const changed = result.decisions.filter(
         decision => decision.operation === "create" || decision.operation === "revise",
       )
-      const cardVectors = await deps.model.embedMany(
-        changed.map(decision =>
-          [
-            decision.card.title,
-            decision.card.summary,
-            ...decision.card.keyPoints,
-            ...decision.card.tags,
-          ].join("\n"),
-        ),
-      )
+      const cardVectors =
+        useEmbeddings && changed.length
+          ? await deps.model.embedMany!(
+              changed.map(decision =>
+                [
+                  decision.card.title,
+                  decision.card.summary,
+                  ...decision.card.keyPoints,
+                  ...decision.card.tags,
+                ].join("\n"),
+              ),
+            )
+          : []
       const mutations: CardWorkerMutation[] = []
       const candidateIds = new Set(similarCards.map(card => card.cardId))
       const candidateVersions = new Map(similarCards.map(card => [card.cardId, card.versionId]))
@@ -209,8 +260,8 @@ export function createCardWorker(deps: {
                 ? "Create supportingSkills must equal the triggering Skill version"
                 : "Revision supportingSkills must preserve existing support and cite only the triggering or retrieved Skill versions",
             )
-          const vector = cardVectors[vectorIndex++]
-          if (!vector) throw new Error("Card embedding result count mismatch")
+          const vector = useEmbeddings ? cardVectors[vectorIndex++] : undefined
+          if (useEmbeddings && !vector) throw new Error("Card embedding result count mismatch")
           mutations.push({
             operation: decision.operation,
             ...(decision.operation === "revise" ? { cardId: decision.cardId } : {}),
@@ -220,7 +271,7 @@ export function createCardWorker(deps: {
             card: decision.card,
             changeReason: decision.changeReason,
             sources: decision.supportingSkills,
-            embedding: { model: deps.embeddingModel, vector },
+            ...(vector ? { embedding: { model: deps.embeddingModel!, vector } } : {}),
           } as CardWorkerMutation)
         }
       }
@@ -246,6 +297,7 @@ export function createCardWorker(deps: {
 
   function wake() {
     if (stopped) return
+    clearScheduledRetry()
     wakeRequested = true
     if (flight) return
     flight = (async () => {
@@ -256,10 +308,12 @@ export function createCardWorker(deps: {
     })().finally(() => {
       flight = undefined
       if (wakeRequested && !stopped) wake()
+      else scheduleNextRetry()
     })
   }
   async function stop() {
     stopped = true
+    clearScheduledRetry()
     await flight
   }
   return { wake, runOne, stop }

@@ -57,6 +57,21 @@ describe("prompt builders", () => {
     )
     expect(prompt).toContain("persisted Knowledge Skill facts are authoritative")
   })
+  it("requires card creation when durable knowledge has no similar current card", () => {
+    const prompt = buildCardReconciliationPrompt({
+      skill: {
+        id: "skill-new",
+        versionId: "version-new",
+        domain: "example.com",
+        name: "New knowledge",
+        files: { "SKILL.md": "# Durable operational guidance" },
+      },
+      preferences: [],
+      similarCards: [],
+    })
+    expect(prompt).toMatch(/no similar current card.*create/i)
+    expect(prompt).toMatch(/unchanged.*only/i)
+  })
   it("explicitly prohibits knowledge card output", () => {
     expect(
       buildDistillPrompt(
@@ -65,6 +80,30 @@ describe("prompt builders", () => {
         [],
       ),
     ).toContain("Do not create knowledge cards")
+  })
+
+  it("requires a create or update even when existing domain skills are unrelated", () => {
+    const prompt = buildDistillPrompt(
+      {
+        title: "Embedding benchmarks",
+        url: "https://gitcode.csdn.net/article",
+        content: "Durable findings about embedding retrieval accuracy.",
+      },
+      [],
+      [
+        {
+          id: "codex-install",
+          slug: "codex-windows-installation-guide",
+          name: "Codex Windows installation",
+          summary: "Install Codex on Windows",
+          files: { "SKILL.md": "# Codex installation" },
+        },
+      ],
+    )
+
+    expect(prompt).toMatch(/unrelated.*create/i)
+    expect(prompt).toMatch(/adds.*corrects.*update/i)
+    expect(prompt).toMatch(/unchanged.*invalid/i)
   })
 
   it("includes enabled personalization skills", () => {
@@ -131,8 +170,10 @@ describe("prompt builders", () => {
     const prompt = buildSkillQualityReviewPrompt("SOURCE PROMPT", {
       skillOperations: [
         {
-          operation: "unchanged",
-          changeSummary: "No changes",
+          operation: "update",
+          skillId: "skill-1",
+          files: { "SKILL.md": "# Updated" },
+          changeSummary: "Added supported limits",
         },
       ],
     })
@@ -142,5 +183,7 @@ describe("prompt builders", () => {
     expect(prompt).toMatch(/existing knowledge preservation/i)
     expect(prompt).toMatch(/information density/i)
     expect(prompt).toMatch(/return.*complete.*JSON/i)
+    expect(prompt).toMatch(/at least one.*create.*update/i)
+    expect(prompt).toMatch(/unchanged.*invalid/i)
   })
 })
