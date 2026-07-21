@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "latest",
+    "@ant-design/icons": "^6.3.2",
     "@browser-distill/db": "workspace:*",
     "@browser-distill/document-reader": "workspace:*",
     "@browser-distill/shared": "workspace:*",

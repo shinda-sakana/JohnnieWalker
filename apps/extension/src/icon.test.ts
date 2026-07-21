@@ -85,4 +85,33 @@ describe("extension icon", () => {
     expect(popup.match(/title=/g)).toHaveLength(3)
     expect(sidepanel).toContain('title="刷新当前域名"')
   })
+
+  it("maps every semantic name to the approved Ant Design outlined component", async () => {
+    const source = await readFile(resolve(import.meta.dirname, "icon.tsx"), "utf8")
+    const mapping = {
+      dashboard: "DashboardOutlined",
+      cards: "AppstoreOutlined",
+      skill: "ReadOutlined",
+      session: "HistoryOutlined",
+      preferences: "SlidersOutlined",
+      settings: "SettingOutlined",
+      save: "SaveOutlined",
+      restore: "RollbackOutlined",
+      refresh: "ReloadOutlined",
+      document: "FileTextOutlined",
+      diff: "DiffOutlined",
+      distill: "ExperimentOutlined",
+      panel: "LayoutOutlined",
+      favorite: "StarOutlined",
+      like: "LikeOutlined",
+      dislike: "DislikeOutlined",
+    } as const
+
+    for (const [name, component] of Object.entries(mapping)) {
+      expect(source).toContain(`${name}: ${component}`)
+    }
+    expect(source).toContain('from "@ant-design/icons"')
+    expect(source).not.toContain('from "url:')
+    expect(source).not.toContain("--icon-url")
+  })
 })

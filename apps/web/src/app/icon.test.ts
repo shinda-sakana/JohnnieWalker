@@ -1,35 +1,34 @@
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
-const names = [
-  "dashboard",
-  "cards",
-  "skill",
-  "session",
-  "preferences",
-  "settings",
-  "save",
-  "restore",
-  "refresh",
-  "document",
-  "diff",
-  "distill",
-  "panel",
-  "favorite",
-  "like",
-  "dislike",
-] as const
+const source = readFileSync(new URL("./semantic-icon.tsx", import.meta.url), "utf8")
+const mapping = {
+  dashboard: "DashboardOutlined",
+  cards: "AppstoreOutlined",
+  skill: "ReadOutlined",
+  session: "HistoryOutlined",
+  preferences: "SlidersOutlined",
+  settings: "SettingOutlined",
+  save: "SaveOutlined",
+  restore: "RollbackOutlined",
+  refresh: "ReloadOutlined",
+  document: "FileTextOutlined",
+  diff: "DiffOutlined",
+  distill: "ExperimentOutlined",
+  panel: "LayoutOutlined",
+  favorite: "StarOutlined",
+  like: "LikeOutlined",
+  dislike: "DislikeOutlined",
+} as const
 
-describe("semantic icon assets", () => {
-  it.each(names)("keeps %s identical in Web and extension", name => {
-    const web = readFileSync(resolve(process.cwd(), `public/icons/${name}.svg`), "utf8")
-    const extension = readFileSync(
-      resolve(process.cwd(), `../extension/src/assets/icons/${name}.svg`),
-      "utf8",
-    )
+describe("semantic icon mapping", () => {
+  it.each(Object.entries(mapping))("maps %s to %s", (name, component) => {
+    expect(source).toContain(`${name}: ${component}`)
+  })
 
-    expect(web).toContain("<svg")
-    expect(extension).toBe(web)
+  it("uses Ant Design components without SVG mask URLs", () => {
+    expect(source).toContain('from "@ant-design/icons"')
+    expect(source).not.toContain("--icon-url")
+    expect(source).not.toContain("/icons/")
   })
 })
