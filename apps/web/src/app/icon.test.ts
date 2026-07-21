@@ -22,6 +22,10 @@ const mapping = {
 } as const
 
 describe("semantic icon mapping", () => {
+  it("isolates the React-based icon library behind a Client Component boundary", () => {
+    expect(source.startsWith('"use client"')).toBe(true)
+  })
+
   it.each(Object.entries(mapping))("maps %s to %s", (name, component) => {
     expect(source).toContain(`${name}: ${component}`)
   })
