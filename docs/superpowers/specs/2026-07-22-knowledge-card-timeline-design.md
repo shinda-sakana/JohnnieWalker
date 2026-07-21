@@ -2,7 +2,7 @@
 
 ## Goal
 
-Replace the knowledge-card masonry list with a vertical timeline ordered by each card's latest update time, while preserving every existing card action and detail panel.
+Organize the existing knowledge-card masonry by date-level timeline nodes ordered by each card's latest update time, while preserving every existing card action, detail panel, width, and multi-column layout.
 
 ## Time semantics
 
@@ -22,9 +22,9 @@ Groups and cards within each group are both ordered newest first.
 
 ## Layout
 
-Each date group has a compact date label on the left and one or more existing knowledge cards on the right. A restrained vertical rule and circular nodes visually connect the groups and cards. The card body, feedback buttons, tags, Skill sources, and version history keep their existing behavior.
+Each date group is exactly one timeline node. It has a compact date label on the left and the original multi-column knowledge-card masonry on the right. A restrained vertical rule and one circular node visually connect date groups; individual cards do not receive timeline nodes. Cards within a date group are ordered by their exact update time, newest first. The card body, dimensions, feedback buttons, tags, Skill sources, and version history keep their existing behavior.
 
-On narrow screens the date column becomes compact, the timeline gutter shrinks, and cards occupy the remaining width. The layout remains a timeline rather than reverting to masonry.
+On narrow screens the date column becomes compact and the timeline gutter shrinks. The date group retains the existing responsive masonry behavior inside its content area.
 
 ## Data flow
 
@@ -36,6 +36,7 @@ Unit coverage verifies:
 
 - the newest version determines a card's update time;
 - a versionless card falls back to card creation time;
-- cards and groups sort newest first;
+- date groups and cards within each group sort newest first;
 - local today, yesterday, and older-date labels are assigned correctly;
-- applying favorites/likes/dislikes filters before grouping removes empty groups.
+- applying favorites/likes/dislikes filters before grouping removes empty groups;
+- each date group renders one timeline node around the original masonry card layout.
