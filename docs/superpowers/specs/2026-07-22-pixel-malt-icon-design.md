@@ -6,9 +6,9 @@ Replace the shared extension and management UI icon with a crisp 16-bit-style pi
 
 ## Pixel construction
 
-The icon is authored on a 32 by 32 logical pixel grid and enlarged to 512 by 512 with nearest-neighbor sampling. Every visible edge aligns to the logical grid. The generated PNG has no antialiased or interpolated edge pixels.
+The icon is authored on a 96 by 96 logical pixel grid and enlarged to 512 by 512 with nearest-neighbor sampling. Every visible edge aligns to the logical grid. The generated PNG has no antialiased or interpolated edge pixels.
 
-The composition retains the current compact, wide-shouldered bottle silhouette. Curves become deliberate stepped contours rather than smooth vector curves. Highlights and shadows use solid pixel clusters instead of gradients or transparency.
+The composition follows the original smooth icon's bottle silhouette rather than redesigning it: a narrow neck, naturally widening shoulders, near-vertical body walls, and modestly rounded bottom corners. Curves become fine stepped contours at 96-pixel resolution. Highlights and shadows use solid pixel clusters instead of gradients or transparency.
 
 ## Preserved palette and elements
 
@@ -23,11 +23,11 @@ The rounded-square background, bottle, stopper, diagonal cream label, and orange
 
 ## Malt symbol
 
-The former two-leaf sprout is removed. Its replacement is a centered warm-cream malt stalk with a dark pixel outline: one vertical stem, alternating grain kernels on both sides, and a small top shoot. The symbol remains inside the lower bottle body and does not overlap the diagonal label.
+The former two-leaf sprout is removed. Its replacement is a complete centered warm-cream malt ear with a one-logical-pixel dark outline: one slender vertical stem, a pointed top, and eight to ten narrow alternating grain kernels. The symbol remains inside the lower bottle body with visible amber space separating it from the diagonal label and bottle outline.
 
 ## Asset pipeline
 
-`apps/extension/scripts/create-icon.mjs` remains the single source of truth. It produces a logical-grid raster, scales it without smoothing, and writes byte-identical 512 by 512 PNG files to:
+`apps/extension/scripts/create-icon.mjs` remains the single source of truth. It produces a 96-pixel logical-grid raster, scales it without smoothing, and writes byte-identical 512 by 512 PNG files to:
 
 - `apps/extension/assets/icon.png`;
 - `apps/web/public/johnniewalker-icon.png`.
@@ -36,4 +36,4 @@ No AI-generated raster or independent hand-edited copy is introduced because the
 
 ## Tests
 
-Automated coverage verifies the 32-to-512 nearest-neighbor construction, exact palette, bottle and diagonal-label cues, malt identifier, absence of the old sprout identifier, 512 by 512 PNG metadata, and byte equality between extension and web assets. Visual inspection verifies recognizability at full size and representative small sizes.
+Automated coverage verifies the 96-to-512 nearest-neighbor construction, exact palette, original bottle and diagonal-label cues, malt identifier, absence of the old sprout identifier, 512 by 512 PNG metadata, and byte equality between extension and web assets. Visual inspection verifies the original bottle curvature and malt recognizability at full size and representative small sizes.
