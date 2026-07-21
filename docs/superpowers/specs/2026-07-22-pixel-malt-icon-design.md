@@ -12,18 +12,19 @@ The composition follows the original smooth icon's bottle silhouette rather than
 
 ## Preserved palette and elements
 
-The icon uses only the established warm palette:
+The icon uses the established warm palette plus one deliberate label red:
 
 - near-black brown `#24201c` for the background and internal outlines;
 - amber-orange `#c96f45` for the bottle and label accent;
-- warm cream `#f3e9dd` for the bottle outline, label, and malt;
-- the existing lighter amber `#e49a4f` may be used as a solid bottle highlight.
+- warm cream `#f3e9dd` for the bottle outline and the thin label stripe;
+- lighter amber-gold `#e49a4f` for the bottle highlight and malt ear;
+- bright red `#c94a3f` for the diagonal main label.
 
 The rounded-square background, bottle, stopper, diagonal cream label, and orange label stripe remain recognizable at 16, 32, and 48 CSS pixels.
 
 ## Malt symbol
 
-The former two-leaf sprout is removed. Its replacement is a complete warm-cream malt ear with a one-logical-pixel dark outline. The stalk begins slightly right of the bottle center and moves progressively left as it rises, forming a smooth stepped pixel curve; the pointed ear follows that curve toward the upper left. Eight narrow kernels alternate along the curved stalk. Kernels on the outer right side are slightly longer and more open, while kernels on the inner left side remain shorter and closer to the stalk. The symbol remains inside the lower bottle body with visible amber space separating it from the diagonal label and bottle outline.
+The former two-leaf sprout is removed. Its replacement is a recognizable solid-gold barley ear with no dark fill or outline. The stalk begins slightly right of the bottle center and moves progressively left as it rises, forming a smooth stepped pixel curve. Its lower section remains visibly bare. Five to six pairs of compact teardrop kernels cluster only on the upper section, overlap slightly along the rachis, and taper toward the top. The pointed ear follows the curve toward the upper left and ends in several short awns. Small amber gaps remain between kernels so the gold silhouette does not collapse into one blob. The symbol remains inside the lower bottle body with visible amber space separating it from the diagonal label and bottle outline.
 
 ## Asset pipeline
 
@@ -36,4 +37,4 @@ No AI-generated raster or independent hand-edited copy is introduced because the
 
 ## Tests
 
-Automated coverage verifies the 96-to-512 nearest-neighbor construction, exact palette, original bottle and diagonal-label cues, malt identifier, absence of the old sprout identifier, 512 by 512 PNG metadata, and byte equality between extension and web assets. Visual inspection verifies the original bottle curvature and malt recognizability at full size and representative small sizes.
+Automated coverage verifies the 96-to-512 nearest-neighbor construction, exact five-color palette, original bottle and red diagonal-label cues, gold malt identifier without a dark malt outline, absence of the old sprout identifier, 512 by 512 PNG metadata, and byte equality between extension and web assets. Visual inspection verifies the original bottle curvature and barley-ear recognizability at full size and representative small sizes.
