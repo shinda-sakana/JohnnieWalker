@@ -34,6 +34,16 @@ describe("domain skill documents", () => {
     expect(normalized["references/details.md"]).toContain("Pricing evidence")
     expect(normalized["[details](references/details.md)"]).toBeUndefined()
   })
+  it("repairs a Markdown link used inside a distill reference block", () => {
+    const files = {
+      "SKILL.md": "# Main\n\n```distill:ref\n[参考：详细数据与示例](./references/detail.md)\n```",
+      "references/detail.md": "Detailed evidence",
+    }
+
+    const normalized = validateSkillFiles(files)
+    expect(normalized["SKILL.md"]).toContain("```distill:ref\nreferences/detail.md\n```")
+    expect(expandReferences(files)).toContain("Detailed evidence")
+  })
   it("normalizes plain blockquote references without consuming explanatory quotes", () => {
     const files = {
       "SKILL.md":

@@ -1,4 +1,5 @@
 import Link from "next/link"
+import "@xyflow/react/dist/style.css"
 import "./globals.css"
 
 export const metadata = {

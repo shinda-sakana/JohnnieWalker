@@ -10,6 +10,12 @@ const linkedRefPattern = /^[ \t]*(?:>[ \t]*)?\[distill:ref\]\(([^)\n]+)\)[ \t]*$
 const quotedRefPattern = /^[ \t]*>[ \t]*distill:ref[ \t]+(\S+\.md)[ \t]*$/gm
 const linkedFileKeyPattern = /^\[[^\]\n]+\]\(([^)\n]+)\)$/
 
+function normalizeReferenceTarget(raw: string) {
+  const target = raw.trim()
+  const linkedPath = target.match(linkedFileKeyPattern)?.[1]?.trim()
+  return safePath(linkedPath ?? target)
+}
+
 function normalizeSkillFileKeys(files: SkillFiles): SkillFiles {
   const normalized: SkillFiles = {}
   for (const [rawPath, content] of Object.entries(files)) {
@@ -28,7 +34,11 @@ export function normalizeDistillReferences(files: SkillFiles): SkillFiles {
       path,
       content
         .replace(linkedRefPattern, (_, raw) => `\`\`\`distill:ref\n${String(raw).trim()}\n\`\`\``)
-        .replace(quotedRefPattern, (_, raw) => `\`\`\`distill:ref\n${String(raw).trim()}\n\`\`\``),
+        .replace(quotedRefPattern, (_, raw) => `\`\`\`distill:ref\n${String(raw).trim()}\n\`\`\``)
+        .replace(
+          refPattern,
+          (_, raw) => `\`\`\`distill:ref\n${normalizeReferenceTarget(String(raw))}\n\`\`\``,
+        ),
     ]),
   )
 }

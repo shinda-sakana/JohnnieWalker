@@ -1176,122 +1176,97 @@ select {
   cursor: ew-resize;
 }
 .exploration-canvas {
-  min-height: 320px;
-  max-height: 62vh;
-  overflow: auto;
+  height: min(62vh, 680px);
+  min-height: 420px;
+  overflow: hidden;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 18px;
-  background:
-    linear-gradient(rgba(116, 96, 80, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(116, 96, 80, 0.055) 1px, transparent 1px), var(--surface-muted);
-  background-size: 24px 24px;
+  background: var(--surface-muted);
   border: 1px solid var(--line);
   border-radius: 11px;
 }
-.dom-tree,
-.dom-children {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.exploration-canvas .react-flow__edge-path {
+  stroke: var(--line-strong);
+  stroke-width: 1.25;
 }
-.dom-tree {
-  width: max-content;
-  min-width: 100%;
-  font-family: "Geist Mono", "Cascadia Code", monospace;
+.exploration-canvas .react-flow__controls,
+.exploration-canvas .react-flow__minimap {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 18px rgba(59, 42, 31, 0.08);
 }
-.dom-tree-item {
-  position: relative;
-}
-.dom-children {
-  position: relative;
-  margin-left: 17px;
-  padding-left: 15px;
-  border-left: 1px solid var(--line-strong);
-}
-.dom-node-row {
-  width: fit-content;
-  min-height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px 3px 2px;
-  text-align: left;
-  background: transparent;
-  border-color: transparent;
-  border-radius: 5px;
-  white-space: nowrap;
-}
-.dom-node-row:hover,
-.dom-node-row.selected {
-  background: rgba(255, 250, 244, 0.84);
+.exploration-canvas .react-flow__controls-button {
+  color: var(--ink);
+  background: var(--surface);
   border-color: var(--line);
 }
-.dom-tree-item.current > .dom-node-row {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+.exploration-canvas .react-flow__minimap {
+  background: var(--surface);
 }
-.dom-disclosure {
-  width: 13px;
-  flex: 0 0 auto;
-  color: var(--faint);
-  font-size: 10px;
-  text-align: center;
-}
-.dom-element {
+.flow-dom-node {
+  position: relative;
+  width: 176px;
+  height: 42px;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  padding: 6px 12px;
   color: var(--ink);
-  font: inherit;
-  font-size: 11px;
+  background: rgba(255, 250, 244, 0.96);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  box-shadow: 0 2px 7px rgba(59, 42, 31, 0.06);
+  font-family: "Geist Mono", "Cascadia Code", monospace;
 }
-.dom-punctuation {
-  color: var(--faint);
+.flow-dom-node.current,
+.flow-dom-node.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
-.dom-tag {
-  color: #9b4e32;
-  font-weight: 700;
-}
-.dom-attribute {
-  color: #806423;
-}
-.dom-value {
-  color: #2f7254;
-}
-.dom-text {
-  max-width: 48ch;
+.flow-dom-node code {
   overflow: hidden;
-  color: var(--muted);
+  color: var(--faint);
+  font: inherit;
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dom-node-badges {
-  display: inline-flex;
-  gap: 4px;
-  margin-left: 5px;
+.flow-dom-node code strong {
+  color: #9b4e32;
 }
-.dom-node-badges i {
-  padding: 2px 5px;
-  color: var(--muted);
-  background: var(--surface);
-  border-radius: 4px;
-  font-size: 8px;
+.flow-dom-node code em {
+  color: #2f7254;
   font-style: normal;
 }
-.dom-node-badges i.search {
-  color: var(--accent-dark);
-  background: var(--accent-soft);
+.flow-dom-node small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.dom-node-badges i.evidence {
-  color: var(--success);
-  background: var(--success-soft);
+.flow-dom-node.compact {
+  width: 132px;
+  height: 30px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  box-shadow: none;
 }
-.dom-closing-tag {
-  min-height: 23px;
-  display: flex;
-  align-items: center;
-  padding-left: 20px;
-  color: #9b4e32;
-  font-size: 10px;
+.flow-node-state {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  color: var(--accent);
+  font-size: 8px;
+}
+.flow-dom-node .react-flow__handle {
+  width: 5px;
+  height: 5px;
+  min-width: 0;
+  min-height: 0;
+  background: var(--line-strong);
+  border: 0;
 }
 .exploration-inspector {
   display: grid;

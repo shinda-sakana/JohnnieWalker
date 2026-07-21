@@ -1,6 +1,19 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  Background,
+  Controls,
+  Handle,
+  MiniMap,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  type Node,
+  type NodeProps,
+} from "@xyflow/react"
+import { layoutExplorationFlow } from "./exploration-flow-layout"
 import {
   buildExplorationReplay,
   explorationStateAt,
@@ -33,76 +46,85 @@ export function domNodeLabel(node: ExplorationNode) {
   return `<${node.tag}${attributes.length ? ` ${attributes.join(" ")}` : ""}>`
 }
 
-function ExplorationBranch({
-  node,
-  childrenByParent,
-  activeId,
+type DomFlowNode = Node<{ node: VisibleExplorationNode; compact: boolean }, "domNode">
+
+const DomFlowNode = memo(function DomFlowNode({ data, selected }: NodeProps<DomFlowNode>) {
+  const { node, compact } = data
+  return (
+    <div
+      className={`flow-dom-node${node.current ? " current" : ""}${selected ? " selected" : ""}${compact ? " compact" : ""}`}
+      title={domNodeLabel(node)}
+    >
+      <Handle type="target" position={Position.Left} />
+      <code>
+        <span>&lt;</span>
+        <strong>{node.tag}</strong>
+        {!compact && node.label && <em> {node.label}</em>}
+        <span>&gt;</span>
+      </code>
+      {!compact && node.summary && <small>{node.summary}</small>}
+      <span className="flow-node-state" aria-hidden="true">
+        {node.evidence ? "●" : node.searchHit ? "◆" : node.read ? "•" : ""}
+      </span>
+      <Handle type="source" position={Position.Right} />
+    </div>
+  )
+})
+
+const nodeTypes = { domNode: DomFlowNode }
+const defaultEdgeOptions = { animated: false, selectable: false }
+
+function ExplorationFlow({
+  nodes,
+  step,
+  dragging,
+  selected,
   onSelect,
 }: {
-  node: VisibleExplorationNode
-  childrenByParent: Map<string | undefined, VisibleExplorationNode[]>
-  activeId?: string
+  nodes: VisibleExplorationNode[]
+  step: number
+  dragging: boolean
+  selected: string
   onSelect: (id: string) => void
 }) {
-  const children = childrenByParent.get(node.id) ?? []
+  const { fitView } = useReactFlow()
+  const layout = useMemo(() => layoutExplorationFlow(nodes), [nodes])
+  const flowNodes = useMemo(
+    () => layout.nodes.map(node => ({ ...node, selected: node.id === selected })) as DomFlowNode[],
+    [layout.nodes, selected],
+  )
+  const selectNode = useCallback(
+    (_event: React.MouseEvent, node: DomFlowNode) => onSelect(node.id),
+    [onSelect],
+  )
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      void fitView({ padding: 0.12, minZoom: 0.04, maxZoom: 1.15, duration: dragging ? 0 : 180 })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [dragging, fitView, nodes.length, step])
+
   return (
-    <li className={`dom-tree-item${node.current ? " current" : ""}`}>
-      <button
-        type="button"
-        className={`dom-node-row${activeId === node.id ? " selected" : ""}`}
-        onClick={() => onSelect(node.id)}
-      >
-        <span className="dom-disclosure" aria-hidden="true">
-          {children.length ? "▾" : "·"}
-        </span>
-        <code className="dom-element">
-          <span className="dom-punctuation">&lt;</span>
-          <span className="dom-tag">{node.tag}</span>
-          {node.role && (
-            <>
-              {" "}
-              <span className="dom-attribute">role</span>
-              <span className="dom-punctuation">=</span>
-              <span className="dom-value">&quot;{node.role}&quot;</span>
-            </>
-          )}
-          {node.label && (
-            <>
-              {" "}
-              <span className="dom-attribute">aria-label</span>
-              <span className="dom-punctuation">=</span>
-              <span className="dom-value">&quot;{node.label}&quot;</span>
-            </>
-          )}
-          <span className="dom-punctuation">&gt;</span>
-        </code>
-        {node.summary && <span className="dom-text">{node.summary}</span>}
-        <span className="dom-node-badges">
-          {node.visits > 1 && <i>×{node.visits}</i>}
-          {node.read && <i className="read">已读取</i>}
-          {node.searchHit && <i className="search">搜索命中</i>}
-          {node.evidence && <i className="evidence">最终证据</i>}
-        </span>
-      </button>
-      {!!children.length && (
-        <ol className="dom-children">
-          {children.map(child => (
-            <ExplorationBranch
-              node={child}
-              childrenByParent={childrenByParent}
-              activeId={activeId}
-              onSelect={onSelect}
-              key={child.id}
-            />
-          ))}
-        </ol>
-      )}
-      {!!children.length && (
-        <div className="dom-closing-tag" aria-hidden="true">
-          &lt;/{node.tag}&gt;
-        </div>
-      )}
-    </li>
+    <ReactFlow<DomFlowNode>
+      nodes={flowNodes}
+      edges={layout.edges}
+      nodeTypes={nodeTypes}
+      defaultEdgeOptions={defaultEdgeOptions}
+      onNodeClick={selectNode}
+      nodesDraggable={false}
+      nodesConnectable={false}
+      elementsSelectable
+      onlyRenderVisibleElements
+      minZoom={0.04}
+      maxZoom={1.5}
+      fitView
+      proOptions={{ hideAttribution: true }}
+    >
+      <Background gap={24} size={1} />
+      <Controls showInteractive={false} />
+      {nodes.length <= 1_500 && <MiniMap pannable zoomable nodeStrokeWidth={2} />}
+    </ReactFlow>
   )
 }
 
@@ -118,6 +140,7 @@ export function ExplorationVisualizer({
   const replay = useMemo(() => buildExplorationReplay(nodes, events), [nodes, events])
   const [step, setStep] = useState(replay.steps.length)
   const [selected, setSelected] = useState("")
+  const [dragging, setDragging] = useState(false)
   const previousTotal = useRef(replay.steps.length)
   const previousSession = useRef(sessionId)
 
@@ -129,15 +152,9 @@ export function ExplorationVisualizer({
   }, [replay.steps.length, sessionId])
 
   const state = explorationStateAt(replay, step)
-  const childrenByParent = new Map<string | undefined, VisibleExplorationNode[]>()
-  for (const node of state.nodes) {
-    const siblings = childrenByParent.get(node.parentId) ?? []
-    siblings.push(node)
-    childrenByParent.set(node.parentId, siblings)
-  }
-  const roots = childrenByParent.get(undefined) ?? []
   const selectedNode = state.nodes.find(node => node.id === selected)
   const activeNode = selectedNode ?? state.nodes.find(node => node.current) ?? state.nodes[0]
+  const selectNode = useCallback((id: string) => setSelected(id), [])
 
   return (
     <div className="exploration-visualizer">
@@ -158,6 +175,9 @@ export function ExplorationVisualizer({
           step="1"
           value={state.step}
           onChange={event => setStep(Number(event.target.value))}
+          onPointerDown={() => setDragging(true)}
+          onPointerUp={() => setDragging(false)}
+          onPointerCancel={() => setDragging(false)}
           disabled={state.total === 0}
         />
         <div className="exploration-scale" aria-hidden="true">
@@ -173,17 +193,15 @@ export function ExplorationVisualizer({
         </div>
       ) : state.nodes.length ? (
         <div className="exploration-canvas">
-          <ol className="dom-tree">
-            {roots.map(root => (
-              <ExplorationBranch
-                node={root}
-                childrenByParent={childrenByParent}
-                activeId={activeNode?.id}
-                onSelect={setSelected}
-                key={root.id}
-              />
-            ))}
-          </ol>
+          <ReactFlowProvider>
+            <ExplorationFlow
+              nodes={state.nodes}
+              step={state.step}
+              dragging={dragging}
+              selected={activeNode?.id ?? ""}
+              onSelect={selectNode}
+            />
+          </ReactFlowProvider>
         </div>
       ) : (
         <div className="empty-state">当前会话没有可以回放的文档探索记录。</div>
