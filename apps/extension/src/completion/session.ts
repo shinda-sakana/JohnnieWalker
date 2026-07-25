@@ -44,7 +44,7 @@ export type CompletionEvent =
   | { type: "move-highlight"; direction: -1 | 1 }
   | { type: "confirm-highlighted" }
   | { type: "pointer-selected"; edgeId: string }
-  | { type: "insertion-succeeded" }
+  | { type: "insertion-succeeded"; anchor: string }
   | { type: "insertion-failed" }
   | { type: "escape-pressed" }
   | { type: "deactivated" }
@@ -215,6 +215,7 @@ export function reduceCompletion(
       const shown = render(
         {
           ...state,
+          anchor: event.anchor,
           committedText,
           pendingSelection: undefined,
           highlightedEdgeId: undefined,
@@ -227,7 +228,7 @@ export function reduceCompletion(
           ...shown.effects,
           {
             type: "request-prediction",
-            anchor: state.anchor,
+            anchor: event.anchor,
             revision: state.revision,
           },
         ],

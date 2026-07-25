@@ -1,0 +1,213 @@
+import type {
+  CompletionRequest,
+  CompletionResponse,
+} from "@browser-distill/shared"
+import type { EditorAdapter } from "./editor"
+import type { CompletionPopup } from "./popup"
+import {
+  initialCompletionState,
+  reduceCompletion,
+  type CompletionEffect,
+  type CompletionEvent,
+} from "./session"
+import { resolveEditorAdapter } from "./site-adapters"
+
+export type ControllerEventSource = {
+  addEventListener(type: string, listener: (event: any) => void): void
+  removeEventListener(type: string, listener: (event: any) => void): void
+}
+
+export function createCompletionController(deps: {
+  adapters: EditorAdapter[]
+  popup: CompletionPopup
+  complete(input: CompletionRequest, signal?: AbortSignal): Promise<CompletionResponse>
+  eventSource?: ControllerEventSource
+  getActiveTarget?: () => EventTarget | null
+  pageUrl?: string
+  pageTitle?: string
+  setTimer?: (callback: () => void, delay: number) => unknown
+  clearTimer?: (timer: unknown) => void
+}) {
+  const eventSource = deps.eventSource ?? document
+  const getActiveTarget = deps.getActiveTarget ?? (() => document.activeElement)
+  const setTimer = deps.setTimer ?? ((callback, delay) => setTimeout(callback, delay))
+  const clearTimer = deps.clearTimer ?? (timer => clearTimeout(timer as ReturnType<typeof setTimeout>))
+  let state = initialCompletionState()
+  let adapter: EditorAdapter | undefined
+  let stopObserving: (() => void) | undefined
+  let timer: unknown
+  let request: AbortController | undefined
+  let started = false
+  let internalInsertion = false
+
+  const cancelTimer = () => {
+    if (timer === undefined) return
+    clearTimer(timer)
+    timer = undefined
+  }
+
+  const apply = (effect: CompletionEffect) => {
+    switch (effect.type) {
+      case "schedule-prediction":
+        cancelTimer()
+        timer = setTimer(() => {
+          timer = undefined
+          dispatch({ type: "prediction-timer-elapsed" })
+        }, effect.delayMs)
+        break
+      case "cancel-prediction":
+        cancelTimer()
+        request?.abort()
+        request = undefined
+        break
+      case "request-prediction": {
+        if (!adapter) return
+        const context = adapter.readContext()
+        const anchor = adapter.fingerprint()
+        if (!context || anchor !== effect.anchor) return
+        request?.abort()
+        const current = new AbortController()
+        request = current
+        const input: CompletionRequest = {
+          pageUrl: deps.pageUrl ?? location.href,
+          pageTitle: deps.pageTitle ?? document.title,
+          ...context,
+          committedText: state.committedText,
+          anchorFingerprint: effect.anchor,
+          revision: effect.revision,
+        }
+        void deps
+          .complete(input, current.signal)
+          .then(response => {
+            if (current.signal.aborted) return
+            dispatch({
+              type: "prediction-succeeded",
+              anchor: response.anchorFingerprint,
+              revision: response.revision,
+              candidates: response.candidates,
+            })
+          })
+          .catch(error => {
+            if (!current.signal.aborted && (error as { name?: string }).name !== "AbortError")
+              dispatch({ type: "prediction-failed" })
+          })
+        break
+      }
+      case "insert-text": {
+        if (!adapter) return
+        internalInsertion = true
+        const result = adapter.insertText(effect.text)
+        internalInsertion = false
+        const anchor = adapter.fingerprint()
+        dispatch(
+          result.ok && anchor && adapter.verifyInsertion(effect.text)
+            ? { type: "insertion-succeeded", anchor }
+            : { type: "insertion-failed" },
+        )
+        break
+      }
+      case "render-popup": {
+        const caret = adapter?.getCaretRect()
+        if (caret) deps.popup.show(effect.edges, effect.highlightedEdgeId, caret)
+        else deps.popup.close()
+        break
+      }
+      case "close-popup":
+        deps.popup.close()
+        break
+    }
+  }
+
+  const dispatch = (event: CompletionEvent) => {
+    const result = reduceCompletion(state, event)
+    state = result.state
+    result.effects.forEach(apply)
+    return result.effects.length > 0
+  }
+
+  const observeAdapter = (next: EditorAdapter) => {
+    if (adapter !== next) {
+      stopObserving?.()
+      adapter = next
+      stopObserving = adapter.observe(change => {
+        if (internalInsertion) return
+        if (change.type === "composition-start") dispatch({ type: "composition-started" })
+        else if (change.type === "composition-end") dispatch({ type: "composition-ended" })
+        else if (change.type === "blur") dispatch({ type: "deactivated" })
+        else if (change.type === "input") dispatch({ type: "external-input" })
+        else checkAnchor()
+      })
+    }
+  }
+
+  const checkAnchor = () => {
+    const target = getActiveTarget()
+    const next = resolveEditorAdapter(target, deps.adapters)
+    if (!next) {
+      if (adapter) {
+        stopObserving?.()
+        stopObserving = undefined
+        adapter = undefined
+        dispatch({ type: "deactivated" })
+      }
+      return
+    }
+    observeAdapter(next)
+    const anchor = next.fingerprint()
+    if (anchor && anchor !== state.anchor) dispatch({ type: "anchor-changed", anchor })
+  }
+
+  const onFocus = () => checkAnchor()
+  const onSelection = () => {
+    if (!internalInsertion) checkAnchor()
+  }
+  const onVisibility = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden")
+      dispatch({ type: "deactivated" })
+  }
+  const onKeyDown = (event: {
+    key: string
+    defaultPrevented?: boolean
+    preventDefault(): void
+  }) => {
+    if (event.defaultPrevented || state.composing || state.phase !== "showing") return
+    let handled = false
+    if (event.key === "1" || event.key === "2" || event.key === "3")
+      handled = dispatch({ type: "digit-pressed", digit: Number(event.key) as 1 | 2 | 3 })
+    else if (event.key === "ArrowDown")
+      handled = dispatch({ type: "move-highlight", direction: 1 })
+    else if (event.key === "ArrowUp")
+      handled = dispatch({ type: "move-highlight", direction: -1 })
+    else if (event.key === "Enter") handled = dispatch({ type: "confirm-highlighted" })
+    else if (event.key === "Escape") handled = dispatch({ type: "escape-pressed" })
+    if (handled) event.preventDefault()
+  }
+
+  return {
+    select(edgeId: string) {
+      dispatch({ type: "pointer-selected", edgeId })
+    },
+    start() {
+      if (started) return
+      started = true
+      eventSource.addEventListener("focusin", onFocus)
+      eventSource.addEventListener("selectionchange", onSelection)
+      eventSource.addEventListener("visibilitychange", onVisibility)
+      eventSource.addEventListener("keydown", onKeyDown)
+      checkAnchor()
+    },
+    destroy() {
+      if (!started) return
+      started = false
+      eventSource.removeEventListener("focusin", onFocus)
+      eventSource.removeEventListener("selectionchange", onSelection)
+      eventSource.removeEventListener("visibilitychange", onVisibility)
+      eventSource.removeEventListener("keydown", onKeyDown)
+      stopObserving?.()
+      stopObserving = undefined
+      adapter = undefined
+      dispatch({ type: "deactivated" })
+      deps.popup.destroy()
+    },
+  }
+}

@@ -69,14 +69,18 @@ describe("completion session", () => {
   it("maps digits to the first three branches and preserves the chosen subtree after insertion", () => {
     const showing = showCandidates()
     const selected = reduceCompletion(showing, { type: "digit-pressed", digit: 1 })
-    const inserted = reduceCompletion(selected.state, { type: "insertion-succeeded" })
+    const inserted = reduceCompletion(selected.state, {
+      type: "insertion-succeeded",
+      anchor: "editor:after-insert",
+    })
 
     expect(selected.effects[0]).toMatchObject({ type: "insert-text", text: "项目进入验证阶段后安排回归测试" })
     expect(inserted.state.trie?.id).not.toBe("root")
     expect(inserted.state.committedText).toBe("项目进入验证阶段后安排回归测试")
+    expect(inserted.state.anchor).toBe("editor:after-insert")
     expect(inserted.effects).toContainEqual({
       type: "request-prediction",
-      anchor: "editor:1",
+      anchor: "editor:after-insert",
       revision: showing.revision + 1,
     })
   })
