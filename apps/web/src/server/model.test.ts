@@ -1,6 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const { embedMany, embeddingModel, generateText, jsonOutput } = vi.hoisted(() => ({
+const {
+  agentGenerate,
+  agentSettings,
+  candidateOutput,
+  embedMany,
+  embeddingModel,
+  generateText,
+  jsonOutput,
+} = vi.hoisted(() => ({
+  agentGenerate: vi.fn(),
+  agentSettings: { current: undefined as any },
+  candidateOutput: { type: "object" },
   embedMany: vi.fn(),
   embeddingModel: {},
   generateText: vi.fn(),
@@ -10,7 +21,17 @@ const { embedMany, embeddingModel, generateText, jsonOutput } = vi.hoisted(() =>
 vi.mock("ai", () => ({
   embedMany,
   generateText,
-  Output: { json: () => jsonOutput },
+  isStepCount: (count: number) => ({ kind: "step-count", count }),
+  Output: { json: () => jsonOutput, object: () => candidateOutput },
+  tool: (definition: unknown) => definition,
+  ToolLoopAgent: class {
+    constructor(settings: unknown) {
+      agentSettings.current = settings
+    }
+    generate(input: unknown) {
+      return agentGenerate(input)
+    }
+  },
 }))
 
 vi.mock("@ai-sdk/openai", () => ({
@@ -21,6 +42,8 @@ import { createDeepSeekGateway } from "./model"
 
 describe("DeepSeek model gateway", () => {
   beforeEach(() => {
+    agentGenerate.mockReset()
+    agentSettings.current = undefined
     generateText.mockReset()
     embedMany.mockReset()
   })
@@ -59,12 +82,33 @@ describe("DeepSeek model gateway", () => {
       suffix =>
         `团队应先确认关键假设和验收边界，再安排覆盖主要路径的回归测试，同时记录风险、负责人和明确的完成时间。${suffix}`,
     )
-    generateText.mockResolvedValue({ output: { candidates } })
+    agentGenerate.mockResolvedValue({ output: { candidates } })
+    const toolbox = {
+      listKnowledgeSkills: vi.fn(() => []),
+      readKnowledgeSkillFile: vi.fn(() => ({ ok: false as const, error: "not found" })),
+    }
 
-    await expect(createDeepSeekGateway("test-key").complete!("Continue")).resolves.toEqual({
-      candidates,
+    await expect(createDeepSeekGateway("test-key").complete!("Continue", toolbox)).resolves.toEqual(
+      { candidates },
+    )
+    expect(agentSettings.current.toolChoice).toBe("auto")
+    expect(agentSettings.current.stopWhen).toEqual({ kind: "step-count", count: 4 })
+    expect(agentSettings.current.output).toBe(candidateOutput)
+    expect(Object.keys(agentSettings.current.tools)).toEqual([
+      "listKnowledgeSkills",
+      "readKnowledgeSkillFile",
+    ])
+    await agentSettings.current.tools.listKnowledgeSkills.execute({})
+    await agentSettings.current.tools.readKnowledgeSkillFile.execute({
+      skillId: "skill-1",
+      path: "SKILL.md",
     })
-    expect(generateText.mock.calls[0][0].prompt).toContain('"candidates"')
+    expect(toolbox.listKnowledgeSkills).toHaveBeenCalledOnce()
+    expect(toolbox.readKnowledgeSkillFile).toHaveBeenCalledWith({
+      skillId: "skill-1",
+      path: "SKILL.md",
+    })
+    expect(agentGenerate).toHaveBeenCalledWith({ prompt: "Continue" })
   })
 
   it("gives reconciliation the exact supported operation shapes", async () => {

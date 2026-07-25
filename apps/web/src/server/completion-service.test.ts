@@ -50,52 +50,53 @@ describe("completion service", () => {
     const retrievalTerms = vi.fn(async () => ["verification"])
     const embedMany = vi.fn(async () => [[1, 0]])
     let toolbox: CompletionSkillToolbox | undefined
+    const model = {
+      retrievalTerms,
+      embedMany,
+      complete: async (_prompt: string, suppliedToolbox: CompletionSkillToolbox) => {
+        toolbox = suppliedToolbox
+        expect(suppliedToolbox.listKnowledgeSkills()).toEqual([
+          {
+            id: first.skill.id,
+            name: "Verification",
+            domain: "first.example",
+            summary: "Project verification",
+            currentVersionId: first.version!.id,
+          },
+          {
+            id: second.skill.id,
+            name: "Risk tracking",
+            domain: "second.example",
+            summary: "Project risks",
+            currentVersionId: second.version!.id,
+          },
+        ])
+        expect(suppliedToolbox.listKnowledgeSkills()[0]).not.toHaveProperty("files")
+        expect(
+          suppliedToolbox.readKnowledgeSkillFile({
+            skillId: first.skill.id,
+            path: "SKILL.md",
+          }),
+        ).toMatchObject({
+          ok: true,
+          skillId: first.skill.id,
+          skillVersionId: first.version!.id,
+          path: "SKILL.md",
+          content: expect.stringContaining("Verification"),
+        })
+        suppliedToolbox.readKnowledgeSkillFile({ skillId: first.skill.id, path: "SKILL.md" })
+        expect(
+          suppliedToolbox.readKnowledgeSkillFile({
+            skillId: first.skill.id,
+            path: "../secret",
+          }),
+        ).toEqual({ ok: false, error: "Knowledge Skill file not found" })
+        return { candidates }
+      },
+    }
     const service = createCompletionService({
       db,
-      model: {
-        retrievalTerms,
-        embedMany,
-        complete: async (_prompt, suppliedToolbox) => {
-          toolbox = suppliedToolbox
-          expect(suppliedToolbox.listKnowledgeSkills()).toEqual([
-            {
-              id: first.skill.id,
-              name: "Verification",
-              domain: "first.example",
-              summary: "Project verification",
-              currentVersionId: first.version!.id,
-            },
-            {
-              id: second.skill.id,
-              name: "Risk tracking",
-              domain: "second.example",
-              summary: "Project risks",
-              currentVersionId: second.version!.id,
-            },
-          ])
-          expect(suppliedToolbox.listKnowledgeSkills()[0]).not.toHaveProperty("files")
-          expect(
-            suppliedToolbox.readKnowledgeSkillFile({
-              skillId: first.skill.id,
-              path: "SKILL.md",
-            }),
-          ).toMatchObject({
-            ok: true,
-            skillId: first.skill.id,
-            skillVersionId: first.version!.id,
-            path: "SKILL.md",
-            content: expect.stringContaining("Verification"),
-          })
-          suppliedToolbox.readKnowledgeSkillFile({ skillId: first.skill.id, path: "SKILL.md" })
-          expect(
-            suppliedToolbox.readKnowledgeSkillFile({
-              skillId: first.skill.id,
-              path: "../secret",
-            }),
-          ).toEqual({ ok: false, error: "Knowledge Skill file not found" })
-          return { candidates }
-        },
-      },
+      model,
     })
 
     const response = await service.complete(request)

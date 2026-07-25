@@ -1,5 +1,6 @@
 import { createOpenAI } from "@ai-sdk/openai"
-import { embedMany, generateText, Output } from "ai"
+import { embedMany, generateText, isStepCount, Output, tool, ToolLoopAgent } from "ai"
+import { z } from "zod"
 import {
   buildSkillQualityReviewPrompt,
   completionCandidatesSchema,
@@ -9,6 +10,7 @@ import {
   type CompletionCandidateBatch,
 } from "@browser-distill/shared"
 import type { ModelGateway } from "./services"
+import type { CompletionSkillToolbox } from "./completion-service"
 import { readModelConfig } from "./model-config"
 
 function normalizeSlug(value: string, index: number) {
@@ -67,7 +69,10 @@ export function createDeepSeekGateway(
 ): ModelGateway & {
   embedMany(values: string[]): Promise<number[][]>
   retrievalTerms(text: string): Promise<string[]>
-  complete(prompt: string): Promise<CompletionCandidateBatch>
+  complete(
+    prompt: string,
+    toolbox: CompletionSkillToolbox,
+  ): Promise<CompletionCandidateBatch>
 } {
   const config = readModelConfig()
   const resolvedEmbeddingModel =
@@ -138,12 +143,31 @@ export function createDeepSeekGateway(
         },
       )
     },
-    async complete(prompt) {
+    async complete(prompt, toolbox: CompletionSkillToolbox) {
       requireKey()
-      return generateJson(
-        `${prompt}\n\nReturn only strict JSON with top-level shape {"candidates":["..."]}.`,
-        value => completionCandidatesSchema.parse(value),
-      )
+      const agent = new ToolLoopAgent({
+        model,
+        instructions:
+          "Generate document continuations. Knowledge Skills are optional; read only files needed for this caret context.",
+        tools: {
+          listKnowledgeSkills: tool({
+            description: "List all current Knowledge Skills without loading their files.",
+            inputSchema: z.object({}),
+            execute: async () => toolbox.listKnowledgeSkills(),
+          }),
+          readKnowledgeSkillFile: tool({
+            description:
+              "Read one exact file from a current Knowledge Skill. Read SKILL.md before referenced files.",
+            inputSchema: z.object({ skillId: z.string(), path: z.string() }),
+            execute: async input => toolbox.readKnowledgeSkillFile(input),
+          }),
+        },
+        toolChoice: "auto",
+        stopWhen: isStepCount(4),
+        output: Output.object({ schema: completionCandidatesSchema }),
+      })
+      const result = await agent.generate({ prompt })
+      return completionCandidatesSchema.parse(result.output)
     },
     async distill(prompt) {
       requireKey()

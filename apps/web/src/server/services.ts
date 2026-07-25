@@ -19,6 +19,7 @@ import {
   normalizeDomain,
   validateSkillFiles,
 } from "./skill-documents"
+import type { CompletionSkillToolbox } from "./completion-service"
 
 export interface ModelGateway {
   embeddingModel?: string
@@ -27,7 +28,10 @@ export interface ModelGateway {
   distill(prompt: string): Promise<DomainDistillResult>
   review(prompt: string): Promise<ReviewResult>
   reconcile?(prompt: string): Promise<CardReconciliationResult>
-  complete?(prompt: string): Promise<CompletionCandidateBatch>
+  complete?(
+    prompt: string,
+    toolbox: CompletionSkillToolbox,
+  ): Promise<CompletionCandidateBatch>
 }
 export type DomainSkillChange = {
   skillId: string
