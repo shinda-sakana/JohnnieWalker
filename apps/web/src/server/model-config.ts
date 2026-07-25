@@ -34,7 +34,7 @@ export function readModelConfig(
 ): ModelConfig {
   const stored = storedConfig(path)
   const apiKey = stored.apiKey?.trim() || environment.DEEPSEEK_API_KEY?.trim() || ""
-  const model = stored.model?.trim() || environment.DEEPSEEK_MODEL?.trim() || "deepseek-chat"
+  const model = stored.model?.trim() || environment.DEEPSEEK_MODEL?.trim() || "deepseek-v4-flash"
   const embeddingModel =
     stored.embeddingModel !== undefined
       ? stored.embeddingModel.trim()

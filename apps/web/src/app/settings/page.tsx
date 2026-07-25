@@ -18,13 +18,13 @@ type SettingsResponse = {
 
 const modelOptions = [
   {
-    id: "deepseek-chat",
-    name: "DeepSeek Chat",
+    id: "deepseek-v4-flash",
+    name: "DeepSeek V4 Flash",
     detail: "通用蒸馏与结构化输出，速度和成本更均衡。",
   },
   {
-    id: "deepseek-reasoner",
-    name: "DeepSeek Reasoner",
+    id: "deepseek-v4-pro",
+    name: "DeepSeek V4 Pro",
     detail: "适合复杂页面、跨文档归纳和深度推理。",
   },
 ] as const
@@ -34,7 +34,7 @@ export default function Settings() {
   const [minutes, setMinutes] = useState(60)
   const [similarityThreshold, setSimilarityThreshold] = useState(0.82)
   const [topK, setTopK] = useState(5)
-  const [model, setModel] = useState("deepseek-chat")
+  const [model, setModel] = useState("deepseek-v4-flash")
   const [customModel, setCustomModel] = useState("")
   const [baseURL, setBaseURL] = useState("https://api.deepseek.com")
   const [embeddingModel, setEmbeddingModel] = useState("")
@@ -185,7 +185,7 @@ export default function Settings() {
                 id="custom-model"
                 value={customModel}
                 onChange={event => setCustomModel(event.target.value)}
-                placeholder="例如 deepseek-chat"
+                placeholder="例如 deepseek-v4-flash"
               />
               <small>
                 填写后将覆盖上方预设；当前生效模型：<code>{selectedModel}</code>

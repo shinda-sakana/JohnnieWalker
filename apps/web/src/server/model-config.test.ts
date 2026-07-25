@@ -5,6 +5,12 @@ import { describe, expect, it } from "vitest"
 import { readModelConfig, writeModelConfig } from "./model-config"
 
 describe("model config", () => {
+  it("defaults to the supported low-latency completion model", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "browser-distill-model-")), "model.json")
+
+    expect(readModelConfig(path, {}).model).toBe("deepseek-v4-flash")
+  })
+
   it("uses environment values when no local config exists and never exposes the key", () => {
     const path = join(mkdtempSync(join(tmpdir(), "browser-distill-model-")), "model.json")
     const config = readModelConfig(path, {
