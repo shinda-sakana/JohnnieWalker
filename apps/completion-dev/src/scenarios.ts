@@ -40,5 +40,6 @@ export const SCENARIOS: EditorScenario[] = [
   make("paste", "粘贴文本", "验证粘贴产生的纯插入事务"),
   make("ime", "输入法组合", "组合期间不消费字典树"),
   make("keyboard", "键盘选择", "验证数字、方向键、回车和退出"),
+  make("delayed-cancel", "延迟取消", "延长响应时间后移动光标，验证旧请求被取消"),
   make("failure", "失败退避", "强制请求失败并观察退避重试"),
 ].map(validateScenario)

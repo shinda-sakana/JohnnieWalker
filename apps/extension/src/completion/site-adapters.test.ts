@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
   createSiteAdapters,
+  createPlaygroundSiteAdapters,
+  createPlaygroundGenericAdapter,
   resolveEditorAdapter,
   siteRootSelectors,
 } from "./site-adapters"
@@ -52,5 +54,17 @@ describe("site editor adapters", () => {
       siteRootSelectors.dingtalk,
     ])
     expect(seen.every(selectors => selectors.length >= 3)).toBe(true)
+  })
+
+  it("uses strict vendor selectors in the localhost playground", () => {
+    const adapters = createPlaygroundSiteAdapters(base, (_target, selectors) =>
+      selectors.some(selector => selector.includes("lake-engine")),
+    )
+    expect(resolveEditorAdapter(target, adapters)?.id).toBe("playground-yuque")
+  })
+
+  it("does not let the playground generic adapter claim vendor roots", () => {
+    const adapter = createPlaygroundGenericAdapter(base, () => false)
+    expect(adapter.detect(target)).toBe(false)
   })
 })

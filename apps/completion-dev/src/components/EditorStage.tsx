@@ -8,14 +8,18 @@ export function EditorStage({ kind, scenario, resetToken, onDomEvent }: { kind: 
     const root = stage.current; if (!root) return
     placeScenarioCaret(root, kind, scenario)
     onDomEvent("reset", { kind, scenarioId: scenario.id })
-    const targets: EventTarget[] = [root, document]
-    const names = ["beforeinput", "input", "compositionstart", "compositionend", "focus", "blur", "keydown", "selectionchange"]
+    const names = ["beforeinput", "input", "compositionstart", "compositionend", "focus", "blur", "keydown"]
     const handler = (event: Event) => {
+      if (!event.isTrusted) return
       const input = event as InputEvent; const keyboard = event as KeyboardEvent
       onDomEvent(event.type, { inputType: input.inputType, data: input.data, isComposing: input.isComposing, key: keyboard.key, target: (event.target as HTMLElement | null)?.className || (event.target as HTMLElement | null)?.tagName })
     }
-    targets.forEach(target => names.forEach(name => target.addEventListener(name, handler, true)))
-    return () => targets.forEach(target => names.forEach(name => target.removeEventListener(name, handler, true)))
+    const selectionHandler = (event: Event) => {
+      const anchor = document.getSelection()?.anchorNode
+      if (anchor && root.contains(anchor)) handler(event)
+    }
+    names.forEach(name => root.addEventListener(name, handler, true)); document.addEventListener("selectionchange", selectionHandler)
+    return () => { names.forEach(name => root.removeEventListener(name, handler, true)); document.removeEventListener("selectionchange", selectionHandler) }
   }, [kind, scenario, resetToken, onDomEvent])
 
   const blocks = scenario.initialBlocks.map((text, index) => <p key={index} data-completion-block="true">{text}</p>)

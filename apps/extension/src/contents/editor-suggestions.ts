@@ -6,7 +6,7 @@ import {
   createNativeControlAdapter,
 } from "../completion/native-adapters"
 import { createCompletionPopup } from "../completion/popup"
-import { createSiteAdapters, siteRootSelectors } from "../completion/site-adapters"
+import { createPlaygroundGenericAdapter, createPlaygroundSiteAdapters, createSiteAdapters } from "../completion/site-adapters"
 import { createDomDebugSink, isCompletionDebugPage } from "../completion/debug"
 import { createPlaygroundCompletionProvider, readPlaygroundProviderConfig } from "../completion/playground-provider"
 
@@ -18,14 +18,11 @@ export const config: PlasmoCSConfig = {
 
 const debugging = isCompletionDebugPage(new URL(location.href), document)
 const debug = debugging ? createDomDebugSink({ dispatchEvent: event => window.dispatchEvent(event), CustomEvent }) : undefined
-const playgroundAdapter = (id: string, rootSelectors: readonly string[]) => ({
-  ...createContentEditableAdapter({ rootSelectors: [...rootSelectors] }), id: `playground-${id}`,
-})
 const adapters = [
-  ...(debugging ? [playgroundAdapter("feishu", siteRootSelectors.feishu.slice(0, 3)), playgroundAdapter("yuque", siteRootSelectors.yuque.slice(0, 3)), playgroundAdapter("dingtalk", siteRootSelectors.dingtalk.slice(0, 3))] : []),
+  ...(debugging ? createPlaygroundSiteAdapters() : []),
   ...createSiteAdapters(location.href),
   createNativeControlAdapter(),
-  createContentEditableAdapter(),
+  ...(debugging ? [createPlaygroundGenericAdapter()] : [createContentEditableAdapter()]),
 ]
 
 let controller: ReturnType<typeof createCompletionController>

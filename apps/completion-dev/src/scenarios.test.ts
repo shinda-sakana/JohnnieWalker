@@ -14,6 +14,6 @@ describe("completion scenarios", () => {
     candidates => expect(() => validateScenario({ ...valid, candidates })).toThrow(),
   )
   it("ships every diagnostic scenario with valid fixtures", () => {
-    expect(SCENARIOS.map(validateScenario)).toHaveLength(10)
+    expect(SCENARIOS.map(validateScenario)).toHaveLength(11)
   })
 })

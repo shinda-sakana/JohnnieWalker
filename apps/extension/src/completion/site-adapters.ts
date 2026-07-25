@@ -41,6 +41,44 @@ function siteAdapter(id: string, base: EditorAdapter): EditorAdapter {
   }
 }
 
+type RootMatcher = (target: EventTarget | null, selectors: readonly string[]) => boolean
+const matchesRoot: RootMatcher = (target, selectors) => {
+  const element = target as Element | null
+  return Boolean(element?.closest?.(selectors.join(",")))
+}
+
+export function createPlaygroundSiteAdapters(
+  contentFactory: (options?: ContentEditableOptions) => EditorAdapter = createContentEditableAdapter,
+  matcher: RootMatcher = matchesRoot,
+) {
+  const definitions = [
+    ["feishu", siteRootSelectors.feishu.slice(0, 3)],
+    ["yuque", siteRootSelectors.yuque.slice(0, 3)],
+    ["dingtalk", siteRootSelectors.dingtalk.slice(0, 3)],
+  ] as const
+  return definitions.map(([id, rootSelectors]) => {
+    const base = contentFactory({ rootSelectors: [...rootSelectors] })
+    return {
+      ...base,
+      id: `playground-${id}`,
+      detect: (target: EventTarget | null) => matcher(target, rootSelectors) && base.detect(target),
+    }
+  })
+}
+
+export function createPlaygroundGenericAdapter(
+  contentFactory: (options?: ContentEditableOptions) => EditorAdapter = createContentEditableAdapter,
+  matcher: RootMatcher = matchesRoot,
+) {
+  const rootSelectors = ["[data-generic-editor]"]
+  const base = contentFactory({ rootSelectors })
+  return {
+    ...base,
+    id: "playground-contenteditable",
+    detect: (target: EventTarget | null) => matcher(target, rootSelectors) && base.detect(target),
+  }
+}
+
 export function createSiteAdapters(
   pageUrl: string,
   contentFactory: (options?: ContentEditableOptions) => EditorAdapter = createContentEditableAdapter,
