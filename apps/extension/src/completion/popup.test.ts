@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { CompressedEdge } from "./trie"
-import { layoutPopup, toPopupRows } from "./popup"
+import { layoutPopup, loadingPopupText, toPopupRows } from "./popup"
 
 const edges = ["最长候选文本", "第二候选", "第三", "第四"].map(
   (text, index) =>
@@ -13,6 +13,9 @@ const edges = ["最长候选文本", "第二候选", "第三", "第四"].map(
 )
 
 describe("completion popup", () => {
+  it("uses the approved loading copy", () => {
+    expect(loadingPopupText).toBe("正在为你生成推荐输入")
+  })
   it("keeps every edge and gives number shortcuts only to the first three", () => {
     const rows = toPopupRows(edges, "edge-3")
 

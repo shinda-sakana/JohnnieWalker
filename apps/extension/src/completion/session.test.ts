@@ -17,10 +17,28 @@ describe("completion session", () => {
     expect(anchored.effects).toContainEqual({ type: "schedule-prediction", delayMs: 1_000 })
 
     const elapsed = reduceCompletion(anchored.state, { type: "prediction-timer-elapsed" })
+    expect(elapsed.effects[0]).toEqual({ type: "render-loading" })
     expect(elapsed.effects).toContainEqual({
       type: "request-prediction",
       anchor: "editor:1",
       revision: 1,
+    })
+  })
+
+  it("does not replace an existing trie with loading while expanding it", () => {
+    const showing = showCandidates()
+    const selected = reduceCompletion(showing, { type: "digit-pressed", digit: 1 })
+    const inserted = reduceCompletion(selected.state, {
+      type: "insertion-succeeded",
+      anchor: "editor:after-insert",
+    })
+
+    expect(inserted.state.trie).toBeDefined()
+    expect(inserted.effects).not.toContainEqual({ type: "render-loading" })
+    expect(inserted.effects).toContainEqual({
+      type: "request-prediction",
+      anchor: "editor:after-insert",
+      revision: showing.revision + 1,
     })
   })
 

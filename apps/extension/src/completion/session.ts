@@ -23,6 +23,7 @@ export type CompletionEffect =
   | { type: "schedule-prediction"; delayMs: number }
   | { type: "cancel-prediction" }
   | { type: "request-prediction"; anchor: string; revision: number }
+  | { type: "render-loading" }
   | { type: "insert-text"; text: string; edgeId: string }
   | { type: "render-popup"; edges: CompressedEdge[]; highlightedEdgeId?: string }
   | { type: "close-popup" }
@@ -151,6 +152,7 @@ export function reduceCompletion(
       return {
         state: { ...state, phase: "requesting" },
         effects: [
+          ...(!state.trie ? ([{ type: "render-loading" }] as CompletionEffect[]) : []),
           {
             type: "request-prediction",
             anchor: state.anchor,

@@ -54,6 +54,7 @@ function harness() {
   }))
   const popup = {
     show: vi.fn(),
+    showLoading: vi.fn(),
     close: vi.fn(),
     destroy: vi.fn(),
   }
@@ -99,6 +100,9 @@ describe("completion controller", () => {
     expect(test.complete).not.toHaveBeenCalled()
 
     test.timers.at(-1)?.callback()
+    expect(test.popup.showLoading).toHaveBeenCalledWith(
+      expect.objectContaining({ left: 10, top: 100 }),
+    )
     await vi.waitFor(() => expect(test.complete).toHaveBeenCalledOnce())
     await vi.waitFor(() => expect(test.popup.show).toHaveBeenCalled())
     expect(test.popup.show.mock.calls.at(-1)?.[0]).toHaveLength(4)

@@ -48,9 +48,12 @@ export function layoutPopup(
 
 export type CompletionPopup = {
   show(edges: CompressedEdge[], highlightedEdgeId: string | undefined, caret: Rectangle): void
+  showLoading(caret: Rectangle): void
   close(): void
   destroy(): void
 }
+
+export const loadingPopupText = "正在为你生成推荐输入"
 
 export function createCompletionPopup(callbacks: {
   onSelect(edgeId: string): void
@@ -73,7 +76,12 @@ export function createCompletionPopup(callbacks: {
     .row[data-active="true"]{background:#3b332d}
     .key{color:#e49a4f;font-family:"Cascadia Code",monospace}
     .help{padding:5px 8px 2px;color:#b9ada1;font-size:11px;border-top:1px solid #4b423a}
+    .loading{display:flex;align-items:center;gap:10px;padding:10px 12px;white-space:nowrap}
+    .spinner{width:14px;height:14px;box-sizing:border-box;border:2px solid #7d7065;
+      border-top-color:#e49a4f;border-radius:50%;animation:spin 800ms linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
     @media(prefers-reduced-motion:no-preference){.popup{transition:opacity 140ms ease}}
+    @media(prefers-reduced-motion:reduce){.spinner{animation:none;border-top-color:#e49a4f}}
   `
   const list = document.createElement("div")
   list.className = "popup"
@@ -86,12 +94,27 @@ export function createCompletionPopup(callbacks: {
     list.replaceChildren()
   }
 
+  const position = (caret: Rectangle) => {
+    host.style.display = "block"
+    host.style.visibility = "hidden"
+    const bounds = list.getBoundingClientRect()
+    const placement = layoutPopup(
+      caret,
+      { width: window.innerWidth, height: window.innerHeight },
+      { width: bounds.width, height: bounds.height },
+    )
+    host.style.left = `${placement.left}px`
+    host.style.top = `${placement.top}px`
+    host.style.visibility = "visible"
+  }
+
   return {
     show(edges, highlightedEdgeId, caret) {
       if (!edges.length) {
         close()
         return
       }
+      host.style.pointerEvents = "auto"
       list.replaceChildren()
       for (const row of toPopupRows(edges, highlightedEdgeId)) {
         const item = document.createElement("div")
@@ -119,20 +142,26 @@ export function createCompletionPopup(callbacks: {
       help.className = "help"
       help.textContent = "↑↓ 选择　Enter/数字确认　Esc 关闭"
       list.append(help)
-      host.style.display = "block"
-      host.style.visibility = "hidden"
-      const bounds = list.getBoundingClientRect()
-      const placement = layoutPopup(
-        caret,
-        { width: window.innerWidth, height: window.innerHeight },
-        { width: bounds.width, height: bounds.height },
-      )
-      host.style.left = `${placement.left}px`
-      host.style.top = `${placement.top}px`
-      host.style.visibility = "visible"
+      position(caret)
       list.querySelector<HTMLElement>('.row[data-active="true"]')?.scrollIntoView({
         block: "nearest",
       })
+    },
+    showLoading(caret) {
+      host.style.pointerEvents = "none"
+      list.replaceChildren()
+      const loading = document.createElement("div")
+      loading.className = "loading"
+      loading.setAttribute("role", "status")
+      loading.setAttribute("aria-live", "polite")
+      const spinner = document.createElement("span")
+      spinner.className = "spinner"
+      spinner.setAttribute("aria-hidden", "true")
+      const text = document.createElement("span")
+      text.textContent = loadingPopupText
+      loading.append(spinner, text)
+      list.append(loading)
+      position(caret)
     },
     close,
     destroy() {

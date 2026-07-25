@@ -113,6 +113,12 @@ export function createCompletionController(deps: {
         else deps.popup.close()
         break
       }
+      case "render-loading": {
+        const caret = adapter?.getCaretRect()
+        if (caret) deps.popup.showLoading(caret)
+        else deps.popup.close()
+        break
+      }
       case "close-popup":
         deps.popup.close()
         break

@@ -31,36 +31,36 @@
 - Produces: `CompletionEffect` variant `{ type: "render-loading" }`.
 - Produces: `CompletionPopup.showLoading(caret): void`.
 
-- [ ] **Step 1: Write failing reducer and controller tests**
+- [x] **Step 1: Write failing reducer and controller tests**
 
 Assert that the initial `prediction-timer-elapsed` emits `render-loading` before
 `request-prediction`, while an insertion-driven expansion with an existing trie emits no loading.
 Assert that the controller calls `popup.showLoading(caret)` as soon as the request begins.
 
-- [ ] **Step 2: Run focused tests and verify RED**
+- [x] **Step 2: Run focused tests and verify RED**
 
 Run: `pnpm --filter @browser-distill/extension test -- src/completion/session.test.ts src/completion/controller.test.ts`
 
 Expected: FAIL because `render-loading` and `showLoading` do not exist.
 
-- [ ] **Step 3: Implement the reducer effect and controller execution**
+- [x] **Step 3: Implement the reducer effect and controller execution**
 
 Add `render-loading` only when `state.trie` is absent. In the controller, resolve
 `adapter.getCaretRect()` and call `popup.showLoading`; close when no caret is available.
 
-- [ ] **Step 4: Write and implement popup loading tests and view**
+- [x] **Step 4: Write and implement popup loading tests and view**
 
 Add a pure `loadingPopupText` constant test, extend `CompletionPopup`, and render a status element
 with spinner plus `role="status"` and `aria-live="polite"`. Reuse `layoutPopup`; disable animation
 under `prefers-reduced-motion`.
 
-- [ ] **Step 5: Run focused verification**
+- [x] **Step 5: Run focused verification**
 
 Run: `pnpm --filter @browser-distill/extension test -- src/completion/session.test.ts src/completion/controller.test.ts src/completion/popup.test.ts`
 
 Expected: PASS.
 
-- [ ] **Step 6: Run full verification and commit**
+- [x] **Step 6: Run full verification and commit**
 
 Run: `pnpm test && pnpm typecheck && pnpm build`
 
