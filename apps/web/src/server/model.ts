@@ -2,9 +2,11 @@ import { createOpenAI } from "@ai-sdk/openai"
 import { embedMany, generateText, Output } from "ai"
 import {
   buildSkillQualityReviewPrompt,
+  completionCandidatesSchema,
   domainDistillResultSchema,
   cardReconciliationResultSchema,
   reviewResultSchema,
+  type CompletionCandidateBatch,
 } from "@browser-distill/shared"
 import type { ModelGateway } from "./services"
 import { readModelConfig } from "./model-config"
@@ -65,6 +67,7 @@ export function createDeepSeekGateway(
 ): ModelGateway & {
   embedMany(values: string[]): Promise<number[][]>
   retrievalTerms(text: string): Promise<string[]>
+  complete(prompt: string): Promise<CompletionCandidateBatch>
 } {
   const config = readModelConfig()
   const resolvedEmbeddingModel =
@@ -133,6 +136,13 @@ export function createDeepSeekGateway(
           if (!normalized.length) throw new Error("Retrieval terms must not be empty")
           return normalized
         },
+      )
+    },
+    async complete(prompt) {
+      requireKey()
+      return generateJson(
+        `${prompt}\n\nReturn only strict JSON with top-level shape {"candidates":["..."]}.`,
+        value => completionCandidatesSchema.parse(value),
       )
     },
     async distill(prompt) {

@@ -1,4 +1,10 @@
-import type { FeedbackPatch, KnowledgeCard, PageInput } from "@browser-distill/shared"
+import type {
+  CompletionRequest,
+  CompletionResponse,
+  FeedbackPatch,
+  KnowledgeCard,
+  PageInput,
+} from "@browser-distill/shared"
 
 const base = "http://127.0.0.1:3000/api"
 
@@ -42,6 +48,12 @@ export type DistillSession = {
 
 export const api = {
   health: () => request<{ ok: boolean }>("/health"),
+  complete: (input: CompletionRequest, signal?: AbortSignal) =>
+    request<CompletionResponse>("/completions", {
+      method: "POST",
+      body: JSON.stringify(input),
+      signal,
+    }),
   distill: (page: PageInput) =>
     request<{ cards: KnowledgeCard[]; domain: string; domainSkillChanges: unknown[] }>("/distill", {
       method: "POST",

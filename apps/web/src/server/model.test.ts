@@ -54,6 +54,19 @@ describe("DeepSeek model gateway", () => {
     expect(generateText).toHaveBeenCalledWith(expect.objectContaining({ output: jsonOutput }))
   })
 
+  it("generates a validated document completion batch", async () => {
+    const candidates = ["甲", "乙", "丙", "丁", "戊"].map(
+      suffix =>
+        `团队应先确认关键假设和验收边界，再安排覆盖主要路径的回归测试，同时记录风险、负责人和明确的完成时间。${suffix}`,
+    )
+    generateText.mockResolvedValue({ output: { candidates } })
+
+    await expect(createDeepSeekGateway("test-key").complete!("Continue")).resolves.toEqual({
+      candidates,
+    })
+    expect(generateText.mock.calls[0][0].prompt).toContain('"candidates"')
+  })
+
   it("gives reconciliation the exact supported operation shapes", async () => {
     generateText.mockResolvedValue({
       output: { decisions: [{ operation: "unchanged", reason: "already covered" }] },
