@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest"
+import { initialCompletionState, reduceCompletion } from "./session"
+
+const candidates = [
+  "风险同步登记并明确负责人",
+  "先确认关键假设和验收边界",
+  "项目进入验证阶段后安排回归测试",
+  "同步整理变更记录和发布计划",
+]
+
+describe("completion session", () => {
+  it("waits one second after a new anchor and requests the matching revision", () => {
+    const anchored = reduceCompletion(initialCompletionState(), {
+      type: "anchor-changed",
+      anchor: "editor:1",
+    })
+    expect(anchored.effects).toContainEqual({ type: "schedule-prediction", delayMs: 1_000 })
+
+    const elapsed = reduceCompletion(anchored.state, { type: "prediction-timer-elapsed" })
+    expect(elapsed.effects).toContainEqual({
+      type: "request-prediction",
+      anchor: "editor:1",
+      revision: 1,
+    })
+  })
+
+  it("suppresses suggestion keys during composition and restarts after composition", () => {
+    const anchored = reduceCompletion(initialCompletionState(), {
+      type: "anchor-changed",
+      anchor: "editor:1",
+    })
+    const composing = reduceCompletion(anchored.state, { type: "composition-started" })
+    expect(
+      reduceCompletion(composing.state, { type: "digit-pressed", digit: 1 }).effects,
+    ).toEqual([])
+    const ended = reduceCompletion(composing.state, { type: "composition-ended" })
+    expect(ended.effects).toContainEqual({ type: "schedule-prediction", delayMs: 1_000 })
+  })
+
+  it("rejects stale responses and clears the trie after external input", () => {
+    const showing = showCandidates()
+    const stale = reduceCompletion(showing, {
+      type: "prediction-succeeded",
+      anchor: "old-anchor",
+      revision: showing.revision,
+      candidates,
+    })
+    expect(stale.state.trie).toBe(showing.trie)
+
+    const changed = reduceCompletion(showing, { type: "external-input" })
+    expect(changed.state.trie).toBeUndefined()
+    expect(changed.state.revision).toBe(showing.revision + 1)
+    expect(changed.effects).toContainEqual({ type: "cancel-prediction" })
+  })
+
+  it("lets arrows reach the fourth branch and Enter inserts its compressed edge", () => {
+    let state = showCandidates()
+    state = reduceCompletion(state, { type: "move-highlight", direction: 1 }).state
+    state = reduceCompletion(state, { type: "move-highlight", direction: 1 }).state
+    state = reduceCompletion(state, { type: "move-highlight", direction: 1 }).state
+    const confirmed = reduceCompletion(state, { type: "confirm-highlighted" })
+
+    expect(confirmed.effects[0]).toMatchObject({
+      type: "insert-text",
+      text: "先确认关键假设和验收边界",
+    })
+  })
+
+  it("maps digits to the first three branches and preserves the chosen subtree after insertion", () => {
+    const showing = showCandidates()
+    const selected = reduceCompletion(showing, { type: "digit-pressed", digit: 1 })
+    const inserted = reduceCompletion(selected.state, { type: "insertion-succeeded" })
+
+    expect(selected.effects[0]).toMatchObject({ type: "insert-text", text: "项目进入验证阶段后安排回归测试" })
+    expect(inserted.state.trie?.id).not.toBe("root")
+    expect(inserted.state.committedText).toBe("项目进入验证阶段后安排回归测试")
+    expect(inserted.effects).toContainEqual({
+      type: "request-prediction",
+      anchor: "editor:1",
+      revision: showing.revision + 1,
+    })
+  })
+
+  it("closes and cancels on Escape or deactivation", () => {
+    const showing = showCandidates()
+    expect(reduceCompletion(showing, { type: "escape-pressed" }).state.phase).toBe("idle")
+    expect(reduceCompletion(showing, { type: "deactivated" }).effects).toEqual([
+      { type: "cancel-prediction" },
+      { type: "close-popup" },
+    ])
+  })
+})
+
+function showCandidates() {
+  const anchored = reduceCompletion(initialCompletionState(), {
+    type: "anchor-changed",
+    anchor: "editor:1",
+  }).state
+  const requesting = reduceCompletion(anchored, { type: "prediction-timer-elapsed" }).state
+  return reduceCompletion(requesting, {
+    type: "prediction-succeeded",
+    anchor: "editor:1",
+    revision: requesting.revision,
+    candidates,
+  }).state
+}
