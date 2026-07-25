@@ -7,6 +7,7 @@ import {
   reviewResultSchema,
   type DomainDistillResult,
   type CardReconciliationResult,
+  type CompletionCandidateBatch,
   type PageInput,
   type ReviewResult,
 } from "@browser-distill/shared"
@@ -26,6 +27,7 @@ export interface ModelGateway {
   distill(prompt: string): Promise<DomainDistillResult>
   review(prompt: string): Promise<ReviewResult>
   reconcile?(prompt: string): Promise<CardReconciliationResult>
+  complete?(prompt: string): Promise<CompletionCandidateBatch>
 }
 export type DomainSkillChange = {
   skillId: string
