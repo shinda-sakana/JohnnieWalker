@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { createNativeControlAdapter } from "./native-adapters"
+import { createNativeControlAdapter, nearbyBlocks } from "./native-adapters"
 
 function input(overrides: Record<string, unknown> = {}) {
   const listeners = new Map<string, Set<(event: { type: string }) => void>>()
@@ -74,5 +74,36 @@ describe("native editor adapter", () => {
     target.emit("input")
 
     expect(changes).toEqual(["input", "composition-start", "composition-end", "blur"])
+  })
+
+  it("uses bounded blocks around the caret instead of the beginning of the field", () => {
+    const lines = ["first", "x".repeat(5_000), "caret line", "last"]
+    expect(nearbyBlocks(lines.join("\n"), lines.join("\n").indexOf("caret"), 5)).toEqual([
+      "first",
+      "x".repeat(4_000),
+      "caret line",
+      "last",
+    ])
+
+    const target = input({
+      value: `unrelated prefix\n${"a".repeat(5_000)}\ncaret paragraph\ntrailing`,
+      selectionStart: 5_030,
+      selectionEnd: 5_030,
+    })
+    const adapter = createNativeControlAdapter()
+    adapter.detect(target as never)
+
+    expect(adapter.readContext()?.blocks.every(block => Array.from(block).length <= 4_000)).toBe(true)
+    expect(adapter.readContext()?.blocks).toContain("caret paragraph")
+  })
+
+  it("exposes the currently bound editor identity", () => {
+    const first = input()
+    const second = input({ value: "second" })
+    const adapter = createNativeControlAdapter()
+    adapter.detect(first as never)
+    expect(adapter.binding?.()).toBe(first)
+    adapter.detect(second as never)
+    expect(adapter.binding?.()).toBe(second)
   })
 })

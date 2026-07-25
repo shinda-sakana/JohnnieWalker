@@ -13,6 +13,7 @@ export type EditorChange = {
 export interface EditorAdapter {
   readonly id: string
   detect(target: EventTarget | null): boolean
+  binding?(): EventTarget | undefined
   readContext(): EditorContext | undefined
   getCaretRect(): DOMRect | undefined
   fingerprint(): string | undefined

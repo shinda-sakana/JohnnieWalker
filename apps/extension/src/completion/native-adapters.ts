@@ -17,6 +17,29 @@ const sensitive = (target: NativeControl) =>
   target.closest?.('[data-sensitive="true"],[data-private="true"],[aria-label*="card" i]') ||
   target.autocomplete?.toLowerCase().includes("cc-")
 
+const objectIds = new WeakMap<object, number>()
+let nextObjectId = 1
+const objectId = (value: object) => {
+  const existing = objectIds.get(value)
+  if (existing) return existing
+  const id = nextObjectId++
+  objectIds.set(value, id)
+  return id
+}
+
+const truncateCodePoints = (value: string, limit: number) =>
+  Array.from(value).slice(0, limit).join("")
+
+export function nearbyBlocks(text: string, caretOffset: number, limit = 5) {
+  const lines = text.split(/\n+/)
+  const caretLine = text.slice(0, caretOffset).split(/\n+/).length - 1
+  const start = Math.max(0, Math.min(caretLine - Math.floor(limit / 2), lines.length - limit))
+  return lines
+    .slice(start, start + limit)
+    .map(value => truncateCodePoints(value.trim(), 4_000))
+    .filter(Boolean)
+}
+
 export function createNativeControlAdapter(
   options: { createInputEvent?: () => Event } = {},
 ): EditorAdapter {
@@ -39,12 +62,13 @@ export function createNativeControlAdapter(
       control = candidate
       return true
     },
+    binding: () => control,
     readContext(): EditorContext | undefined {
       if (!control || control.selectionStart === null || control.selectionEnd === null) return
       return {
         before: control.value.slice(0, control.selectionStart).slice(-12_000),
         after: control.value.slice(control.selectionEnd, control.value.length).slice(0, 12_000),
-        blocks: [control.value.slice(0, 4_000)],
+        blocks: nearbyBlocks(control.value, control.selectionStart),
       }
     },
     getCaretRect() {
@@ -53,7 +77,7 @@ export function createNativeControlAdapter(
     fingerprint() {
       if (!control || control.selectionStart === null || control.selectionEnd === null) return
       const start = control.selectionStart
-      return `${start}:${control.selectionEnd}:${control.value.slice(Math.max(0, start - 32), start + 32)}`
+      return `${objectId(control)}:${start}:${control.selectionEnd}:${control.value.slice(Math.max(0, start - 32), start + 32)}`
     },
     insertText(text): InsertionResult {
       if (!control || control.selectionStart === null || control.selectionEnd === null)
@@ -89,8 +113,9 @@ export function createNativeControlAdapter(
   }
 }
 
-type ContentEditableOptions = {
+export type ContentEditableOptions = {
   document?: Document
+  rootSelectors?: string[]
 }
 
 export function createContentEditableAdapter(options: ContentEditableOptions = {}): EditorAdapter {
@@ -113,15 +138,12 @@ export function createContentEditableAdapter(options: ContentEditableOptions = {
     const afterRange = range.cloneRange()
     afterRange.selectNodeContents(root)
     afterRange.setStart(range.endContainer, range.endOffset)
-    const blocks = (root.innerText || root.textContent || "")
-      .split(/\n+/)
-      .map(value => value.trim())
-      .filter(Boolean)
-      .slice(-5)
+    const fullText = root.innerText || root.textContent || ""
+    const caretOffset = beforeRange.toString().length
     return {
       before: beforeRange.toString().slice(-12_000),
       after: afterRange.toString().slice(0, 12_000),
-      blocks,
+      blocks: nearbyBlocks(fullText, caretOffset),
     }
   }
 
@@ -130,6 +152,9 @@ export function createContentEditableAdapter(options: ContentEditableOptions = {
     detect(target) {
       const element = target as HTMLElement | null
       const candidate =
+        options.rootSelectors
+          ?.map(selector => element?.closest?.(selector))
+          .find(Boolean) ??
         element?.closest?.('[contenteditable]:not([contenteditable="false"])') ??
         (element?.isContentEditable ? element : null)
       if (!(candidate instanceof HTMLElement)) return false
@@ -137,6 +162,7 @@ export function createContentEditableAdapter(options: ContentEditableOptions = {
       root = candidate
       return true
     },
+    binding: () => root,
     readContext: context,
     getCaretRect() {
       const range = selectionRange()
@@ -149,7 +175,7 @@ export function createContentEditableAdapter(options: ContentEditableOptions = {
       const range = selectionRange()
       const value = context()
       if (!range || !value) return
-      return `${range.startOffset}:${range.endOffset}:${value.before.slice(-32)}:${value.after.slice(0, 32)}`
+      return `${objectId(root!)}:${range.startOffset}:${range.endOffset}:${value.before.slice(-32)}:${value.after.slice(0, 32)}`
     },
     insertText(text) {
       const range = selectionRange()

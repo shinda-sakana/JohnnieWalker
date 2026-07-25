@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { createSiteAdapters, resolveEditorAdapter } from "./site-adapters"
+import {
+  createSiteAdapters,
+  resolveEditorAdapter,
+  siteRootSelectors,
+} from "./site-adapters"
 import type { EditorAdapter } from "./editor"
 
 const target = {} as EventTarget
@@ -30,5 +34,23 @@ describe("site editor adapters", () => {
     expect(resolveEditorAdapter(target, createSiteAdapters("https://example.com", base))).toBe(
       undefined,
     )
+  })
+
+  it("configures editor-root discovery signals for each supported site", () => {
+    const seen: string[][] = []
+    const factory = (options?: { rootSelectors?: string[] }) => {
+      seen.push(options?.rootSelectors ?? [])
+      return base()
+    }
+    createSiteAdapters("https://docs.feishu.cn", factory)
+    createSiteAdapters("https://www.yuque.com", factory)
+    createSiteAdapters("https://alidocs.dingtalk.com", factory)
+
+    expect(seen).toEqual([
+      siteRootSelectors.feishu,
+      siteRootSelectors.yuque,
+      siteRootSelectors.dingtalk,
+    ])
+    expect(seen.every(selectors => selectors.length >= 3)).toBe(true)
   })
 })

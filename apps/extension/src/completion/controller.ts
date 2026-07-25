@@ -34,6 +34,7 @@ export function createCompletionController(deps: {
   const clearTimer = deps.clearTimer ?? (timer => clearTimeout(timer as ReturnType<typeof setTimeout>))
   let state = initialCompletionState()
   let adapter: EditorAdapter | undefined
+  let observedBinding: EventTarget | undefined
   let stopObserving: (() => void) | undefined
   let timer: unknown
   let request: AbortController | undefined
@@ -126,9 +127,11 @@ export function createCompletionController(deps: {
   }
 
   const observeAdapter = (next: EditorAdapter) => {
-    if (adapter !== next) {
+    const nextBinding = next.binding?.()
+    if (adapter !== next || observedBinding !== nextBinding) {
       stopObserving?.()
       adapter = next
+      observedBinding = nextBinding
       stopObserving = adapter.observe(change => {
         if (internalInsertion) return
         if (change.type === "composition-start") dispatch({ type: "composition-started" })
@@ -148,6 +151,7 @@ export function createCompletionController(deps: {
         stopObserving?.()
         stopObserving = undefined
         adapter = undefined
+        observedBinding = undefined
         dispatch({ type: "deactivated" })
       }
       return
@@ -206,6 +210,7 @@ export function createCompletionController(deps: {
       stopObserving?.()
       stopObserving = undefined
       adapter = undefined
+      observedBinding = undefined
       dispatch({ type: "deactivated" })
       deps.popup.destroy()
     },

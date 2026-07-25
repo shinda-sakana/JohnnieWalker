@@ -158,4 +158,55 @@ describe("completion controller", () => {
 
     expect(test.inserted).toBe(firstEdge.text)
   })
+
+  it("re-subscribes when a singleton adapter binds to another editor", () => {
+    const listeners = new Map<EventTarget, Set<(change: EditorChange) => void>>()
+    const first = {} as EventTarget
+    const second = {} as EventTarget
+    let active = first
+    let bound = first
+    const adapter: EditorAdapter = {
+      id: "singleton",
+      detect(target) {
+        if (target !== first && target !== second) return false
+        bound = target
+        return true
+      },
+      binding: () => bound,
+      readContext: () => ({ before: "", after: "", blocks: [] }),
+      getCaretRect: () => undefined,
+      fingerprint: () => (bound === first ? "first" : "second"),
+      insertText: () => ({ ok: false, reason: "unused" }),
+      verifyInsertion: () => false,
+      observe(listener) {
+        const set = listeners.get(bound) ?? new Set()
+        set.add(listener)
+        listeners.set(bound, set)
+        const observed = bound
+        return () => listeners.get(observed)?.delete(listener)
+      },
+    }
+    const test = harness()
+    const global = new Map<string, (event: any) => void>()
+    const actual = createCompletionController({
+      adapters: [adapter],
+      popup: test.popup,
+      complete: test.complete,
+      eventSource: {
+        addEventListener: (type, listener) => global.set(type, listener),
+        removeEventListener: type => global.delete(type),
+      },
+      getActiveTarget: () => active,
+      setTimer: () => 1,
+      clearTimer: () => undefined,
+      pageUrl: "https://example.com",
+      pageTitle: "Example",
+    })
+    actual.start()
+    expect(listeners.get(first)?.size).toBe(1)
+    active = second
+    global.get("focusin")?.({ type: "focusin" })
+    expect(listeners.get(first)?.size).toBe(0)
+    expect(listeners.get(second)?.size).toBe(1)
+  })
 })
