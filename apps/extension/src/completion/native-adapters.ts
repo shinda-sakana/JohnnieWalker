@@ -1,0 +1,194 @@
+import type { EditorAdapter, EditorChange, EditorContext, InsertionResult } from "./editor"
+
+type NativeControl = EventTarget & {
+  tagName: string
+  type?: string
+  autocomplete?: string
+  value: string
+  selectionStart: number | null
+  selectionEnd: number | null
+  setRangeText(text: string, start: number, end: number, mode?: SelectionMode): void
+  closest?(selector: string): unknown
+  getBoundingClientRect(): DOMRect
+}
+
+const allowedInputTypes = new Set(["", "text", "search", "email", "url", "tel"])
+const sensitive = (target: NativeControl) =>
+  target.closest?.('[data-sensitive="true"],[data-private="true"],[aria-label*="card" i]') ||
+  target.autocomplete?.toLowerCase().includes("cc-")
+
+export function createNativeControlAdapter(
+  options: { createInputEvent?: () => Event } = {},
+): EditorAdapter {
+  let control: NativeControl | undefined
+  let insertedText = ""
+  const createInputEvent =
+    options.createInputEvent ??
+    (() => new InputEvent("input", { bubbles: true, inputType: "insertText" }))
+
+  return {
+    id: "native-control",
+    detect(target) {
+      const candidate = target as NativeControl | null
+      if (!candidate || typeof candidate.tagName !== "string") return false
+      const tag = candidate.tagName.toUpperCase()
+      if (tag === "INPUT" && !allowedInputTypes.has((candidate.type ?? "").toLowerCase()))
+        return false
+      if (tag !== "INPUT" && tag !== "TEXTAREA") return false
+      if (sensitive(candidate)) return false
+      control = candidate
+      return true
+    },
+    readContext(): EditorContext | undefined {
+      if (!control || control.selectionStart === null || control.selectionEnd === null) return
+      return {
+        before: control.value.slice(0, control.selectionStart).slice(-12_000),
+        after: control.value.slice(control.selectionEnd, control.value.length).slice(0, 12_000),
+        blocks: [control.value.slice(0, 4_000)],
+      }
+    },
+    getCaretRect() {
+      return control?.getBoundingClientRect()
+    },
+    fingerprint() {
+      if (!control || control.selectionStart === null || control.selectionEnd === null) return
+      const start = control.selectionStart
+      return `${start}:${control.selectionEnd}:${control.value.slice(Math.max(0, start - 32), start + 32)}`
+    },
+    insertText(text): InsertionResult {
+      if (!control || control.selectionStart === null || control.selectionEnd === null)
+        return { ok: false, reason: "Native selection is unavailable" }
+      control.setRangeText(text, control.selectionStart, control.selectionEnd, "end")
+      insertedText = text
+      control.dispatchEvent(createInputEvent())
+      return { ok: true }
+    },
+    verifyInsertion(text) {
+      if (!control || text !== insertedText || control.selectionStart === null) return false
+      return control.value.slice(0, control.selectionStart).endsWith(text)
+    },
+    observe(listener) {
+      if (!control) return () => undefined
+      const entries: Array<[string, EditorChange["type"]]> = [
+        ["input", "input"],
+        ["select", "selection"],
+        ["compositionstart", "composition-start"],
+        ["compositionend", "composition-end"],
+        ["blur", "blur"],
+      ]
+      const registrations = entries.map(([eventName, type]) => {
+        const handler = () => listener({ type })
+        control!.addEventListener(eventName, handler)
+        return [eventName, handler] as const
+      })
+      return () =>
+        registrations.forEach(([eventName, handler]) =>
+          control?.removeEventListener(eventName, handler),
+        )
+    },
+  }
+}
+
+type ContentEditableOptions = {
+  document?: Document
+}
+
+export function createContentEditableAdapter(options: ContentEditableOptions = {}): EditorAdapter {
+  const documentObject = options.document ?? (typeof document === "undefined" ? undefined : document)
+  let root: HTMLElement | undefined
+  let lastInserted = ""
+
+  const selectionRange = () => {
+    const selection = documentObject?.getSelection()
+    if (!selection?.rangeCount || !root?.contains(selection.anchorNode)) return
+    return selection.getRangeAt(0)
+  }
+
+  const context = (): EditorContext | undefined => {
+    const range = selectionRange()
+    if (!range || !root) return
+    const beforeRange = range.cloneRange()
+    beforeRange.selectNodeContents(root)
+    beforeRange.setEnd(range.startContainer, range.startOffset)
+    const afterRange = range.cloneRange()
+    afterRange.selectNodeContents(root)
+    afterRange.setStart(range.endContainer, range.endOffset)
+    const blocks = (root.innerText || root.textContent || "")
+      .split(/\n+/)
+      .map(value => value.trim())
+      .filter(Boolean)
+      .slice(-5)
+    return {
+      before: beforeRange.toString().slice(-12_000),
+      after: afterRange.toString().slice(0, 12_000),
+      blocks,
+    }
+  }
+
+  return {
+    id: "contenteditable",
+    detect(target) {
+      const element = target as HTMLElement | null
+      const candidate =
+        element?.closest?.('[contenteditable]:not([contenteditable="false"])') ??
+        (element?.isContentEditable ? element : null)
+      if (!(candidate instanceof HTMLElement)) return false
+      if (candidate.closest('[data-sensitive="true"],[data-private="true"]')) return false
+      root = candidate
+      return true
+    },
+    readContext: context,
+    getCaretRect() {
+      const range = selectionRange()
+      const rectangle = range?.getBoundingClientRect()
+      return rectangle && (rectangle.width || rectangle.height)
+        ? rectangle
+        : root?.getBoundingClientRect()
+    },
+    fingerprint() {
+      const range = selectionRange()
+      const value = context()
+      if (!range || !value) return
+      return `${range.startOffset}:${range.endOffset}:${value.before.slice(-32)}:${value.after.slice(0, 32)}`
+    },
+    insertText(text) {
+      const range = selectionRange()
+      if (!range || !documentObject) return { ok: false, reason: "Editable selection is unavailable" }
+      if (documentObject.execCommand?.("insertText", false, text)) {
+        lastInserted = text
+        return { ok: true }
+      }
+      range.deleteContents()
+      const inserted = documentObject.createTextNode(text)
+      range.insertNode(inserted)
+      range.setStartAfter(inserted)
+      range.collapse(true)
+      const selection = documentObject.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      root?.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }))
+      lastInserted = text
+      return { ok: true }
+    },
+    verifyInsertion(text) {
+      return text === lastInserted && Boolean(context()?.before.endsWith(text))
+    },
+    observe(listener) {
+      if (!root || !documentObject) return () => undefined
+      const registrations: Array<[EventTarget, string, EventListener, EditorChange["type"]]> = [
+        [root, "input", () => listener({ type: "input" }), "input"],
+        [root, "compositionstart", () => listener({ type: "composition-start" }), "composition-start"],
+        [root, "compositionend", () => listener({ type: "composition-end" }), "composition-end"],
+        [root, "blur", () => listener({ type: "blur" }), "blur"],
+        [documentObject, "selectionchange", () => listener({ type: "selection" }), "selection"],
+      ]
+      registrations.forEach(([target, eventName, handler]) =>
+        target.addEventListener(eventName, handler),
+      )
+      return () =>
+        registrations.forEach(([target, eventName, handler]) =>
+          target.removeEventListener(eventName, handler),
+        )
+    },
+  }
+}

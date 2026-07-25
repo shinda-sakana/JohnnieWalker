@@ -1,0 +1,78 @@
+import { describe, expect, it, vi } from "vitest"
+import { createNativeControlAdapter } from "./native-adapters"
+
+function input(overrides: Record<string, unknown> = {}) {
+  const listeners = new Map<string, Set<(event: { type: string }) => void>>()
+  const target = {
+    tagName: "TEXTAREA",
+    type: "",
+    value: "项目进入验证阶段",
+    selectionStart: 4,
+    selectionEnd: 4,
+    dispatchEvent: vi.fn(),
+    getBoundingClientRect: () => ({ left: 10, top: 20, right: 110, bottom: 40 }),
+    closest: (selector: string) =>
+      selector.includes("data-sensitive") && overrides.sensitive ? target : null,
+    setRangeText(text: string, start: number, end: number) {
+      target.value = target.value.slice(0, start) + text + target.value.slice(end)
+      target.selectionStart = target.selectionEnd = start + text.length
+    },
+    addEventListener(type: string, listener: (event: { type: string }) => void) {
+      const set = listeners.get(type) ?? new Set()
+      set.add(listener)
+      listeners.set(type, set)
+    },
+    removeEventListener(type: string, listener: (event: { type: string }) => void) {
+      listeners.get(type)?.delete(listener)
+    },
+    emit(type: string) {
+      listeners.get(type)?.forEach(listener => listener({ type }))
+    },
+    ...overrides,
+  }
+  return target
+}
+
+describe("native editor adapter", () => {
+  it("reads bounded context and inserts through setRangeText", () => {
+    const target = input()
+    const adapter = createNativeControlAdapter({
+      createInputEvent: () => ({ type: "input" }) as InputEvent,
+    })
+    expect(adapter.detect(target as never)).toBe(true)
+    expect(adapter.readContext()).toMatchObject({ before: "项目进入", after: "验证阶段" })
+
+    expect(adapter.insertText("后")).toEqual({ ok: true })
+    expect(target.value).toBe("项目进入后验证阶段")
+    expect(adapter.verifyInsertion("后")).toBe(true)
+    expect(target.dispatchEvent).toHaveBeenCalledOnce()
+  })
+
+  it("rejects password, payment, and explicitly sensitive fields", () => {
+    const adapter = createNativeControlAdapter()
+    expect(adapter.detect(input({ tagName: "INPUT", type: "password" }) as never)).toBe(false)
+    expect(
+      adapter.detect(
+        input({ tagName: "INPUT", type: "text", autocomplete: "cc-number" }) as never,
+      ),
+    ).toBe(false)
+    expect(adapter.detect(input({ sensitive: true }) as never)).toBe(false)
+  })
+
+  it("classifies input, composition, selection, and blur events and cleans them up", () => {
+    const target = input()
+    const adapter = createNativeControlAdapter()
+    adapter.detect(target as never)
+    const changes: string[] = []
+    const stop = adapter.observe(change => changes.push(change.type))
+
+    target.emit("input")
+    target.emit("compositionstart")
+    target.emit("compositionend")
+    target.emit("blur")
+    stop()
+    target.emit("input")
+
+    expect(changes).toEqual(["input", "composition-start", "composition-end", "blur"])
+  })
+})
