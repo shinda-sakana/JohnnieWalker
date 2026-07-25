@@ -27,8 +27,7 @@ const objectId = (value: object) => {
   return id
 }
 
-const truncateCodePoints = (value: string, limit: number) =>
-  Array.from(value).slice(0, limit).join("")
+const truncateContractString = (value: string, limit: number) => value.slice(0, limit)
 
 export function nearbyBlocks(text: string, caretOffset: number, limit = 5) {
   const lines = text.split(/\n+/)
@@ -36,7 +35,7 @@ export function nearbyBlocks(text: string, caretOffset: number, limit = 5) {
   const start = Math.max(0, Math.min(caretLine - Math.floor(limit / 2), lines.length - limit))
   return lines
     .slice(start, start + limit)
-    .map(value => truncateCodePoints(value.trim(), 4_000))
+    .map(value => truncateContractString(value.trim(), 4_000))
     .filter(Boolean)
 }
 

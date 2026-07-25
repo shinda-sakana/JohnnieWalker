@@ -5,6 +5,7 @@ import type {
   KnowledgeCard,
   PageInput,
 } from "@browser-distill/shared"
+import { createCompletionMessageClient } from "./completion/message"
 
 const base = "http://127.0.0.1:3000/api"
 
@@ -48,12 +49,11 @@ export type DistillSession = {
 
 export const api = {
   health: () => request<{ ok: boolean }>("/health"),
-  complete: (input: CompletionRequest, signal?: AbortSignal) =>
-    request<CompletionResponse>("/completions", {
-      method: "POST",
-      body: JSON.stringify(input),
-      signal,
-    }),
+  complete: createCompletionMessageClient(async message => {
+    const response = await chrome.runtime.sendMessage(message)
+    if (!response?.ok) throw new Error(response?.error ?? "补全请求失败")
+    return response.value
+  }),
   distill: (page: PageInput) =>
     request<{ cards: KnowledgeCard[]; domain: string; domainSkillChanges: unknown[] }>("/distill", {
       method: "POST",

@@ -95,6 +95,9 @@ describe("native editor adapter", () => {
 
     expect(adapter.readContext()?.blocks.every(block => Array.from(block).length <= 4_000)).toBe(true)
     expect(adapter.readContext()?.blocks).toContain("caret paragraph")
+    expect(nearbyBlocks(`${"😀".repeat(4_000)}\ncaret`, 8_001)[0]?.length).toBeLessThanOrEqual(
+      4_000,
+    )
   })
 
   it("exposes the currently bound editor identity", () => {

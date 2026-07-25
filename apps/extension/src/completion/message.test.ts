@@ -1,0 +1,47 @@
+import { describe, expect, it, vi } from "vitest"
+import type { CompletionRequest, CompletionResponse } from "@browser-distill/shared"
+import {
+  createBackgroundCompletionHandler,
+  createCompletionMessageClient,
+} from "./message"
+
+const input = {
+  pageUrl: "https://example.com/doc",
+  pageTitle: "Example",
+  before: "before",
+  after: "",
+  blocks: [],
+  committedText: "",
+  anchorFingerprint: "anchor",
+  revision: 1,
+} satisfies CompletionRequest
+
+const output = {
+  candidates: [],
+  knowledgeUsed: false,
+  sources: [],
+  anchorFingerprint: "anchor",
+  revision: 1,
+} satisfies CompletionResponse
+
+describe("background completion proxy", () => {
+  it("keeps localhost fetches in the extension background context", async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(output), { status: 200 }))
+    const handler = createBackgroundCompletionHandler(fetch)
+    const client = createCompletionMessageClient(message => handler(message))
+
+    await expect(client(input)).resolves.toEqual(output)
+    expect(fetch).toHaveBeenCalledWith(
+      "http://127.0.0.1:3000/api/completions",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(input) }),
+    )
+  })
+
+  it("never forwards arbitrary message types to localhost", async () => {
+    const fetch = vi.fn()
+    const handler = createBackgroundCompletionHandler(fetch)
+
+    await expect(handler({ type: "other", input })).rejects.toThrow("Unsupported")
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})
