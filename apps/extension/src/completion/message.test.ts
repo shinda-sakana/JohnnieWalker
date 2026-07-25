@@ -44,4 +44,21 @@ describe("background completion proxy", () => {
     await expect(handler({ type: "other", input })).rejects.toThrow("Unsupported")
     expect(fetch).not.toHaveBeenCalled()
   })
+
+  it("propagates cancellation to the background fetch", async () => {
+    let backgroundSignal: AbortSignal | undefined
+    const fetch = vi.fn((_url: string | URL | Request, init?: RequestInit) => {
+      backgroundSignal = init?.signal as AbortSignal
+      return new Promise<Response>(() => undefined)
+    })
+    const handler = createBackgroundCompletionHandler(fetch)
+    const client = createCompletionMessageClient(message => handler(message))
+    const abort = new AbortController()
+
+    const pending = client(input, abort.signal)
+    abort.abort()
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" })
+    await vi.waitFor(() => expect(backgroundSignal?.aborted).toBe(true))
+  })
 })
