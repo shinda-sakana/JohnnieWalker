@@ -1,0 +1,142 @@
+import type { CompressedEdge } from "./trie"
+
+type Rectangle = Pick<DOMRect, "left" | "top" | "right" | "bottom">
+type Size = { width: number; height: number }
+
+export type PopupPlacement = {
+  left: number
+  top: number
+  side: "above" | "below"
+}
+
+export type PopupRow = {
+  id: string
+  text: string
+  shortcut?: string
+  active: boolean
+  position: number
+  size: number
+}
+
+export function toPopupRows(edges: CompressedEdge[], highlightedEdgeId?: string): PopupRow[] {
+  return edges.map((edge, index) => ({
+    id: edge.id,
+    text: edge.text,
+    shortcut: index < 3 ? String(index + 1) : undefined,
+    active: edge.id === highlightedEdgeId,
+    position: index + 1,
+    size: edges.length,
+  }))
+}
+
+export function layoutPopup(
+  caret: Rectangle,
+  viewport: Size,
+  popup: Size,
+): PopupPlacement {
+  const inset = 8
+  const gap = 8
+  const above = caret.top - popup.height - gap
+  const side = above >= inset ? "above" : "below"
+  const requestedTop = side === "above" ? above : caret.bottom + gap
+  return {
+    left: Math.max(inset, Math.min(caret.left, viewport.width - popup.width - inset)),
+    top: Math.max(inset, Math.min(requestedTop, viewport.height - popup.height - inset)),
+    side,
+  }
+}
+
+export type CompletionPopup = {
+  show(edges: CompressedEdge[], highlightedEdgeId: string | undefined, caret: Rectangle): void
+  close(): void
+  destroy(): void
+}
+
+export function createCompletionPopup(callbacks: {
+  onSelect(edgeId: string): void
+  restoreSelection?(): void
+}): CompletionPopup {
+  const host = document.createElement("div")
+  host.dataset.browserDistillCompletion = "true"
+  host.style.cssText =
+    "all:initial;position:fixed;z-index:2147483647;display:none;pointer-events:auto"
+  const shadow = host.attachShadow({ mode: "closed" })
+  const style = document.createElement("style")
+  style.textContent = `
+    :host{all:initial}
+    .popup{width:min(480px,calc(100vw - 16px));max-height:min(50vh,420px);overflow:auto;
+      box-sizing:border-box;padding:6px;border:1px solid #4b423a;border-radius:10px;
+      background:#24201c;color:#f3e9dd;box-shadow:0 12px 30px rgba(0,0,0,.28);
+      font:14px/1.45 Geist,"Segoe UI",sans-serif}
+    .row{display:grid;grid-template-columns:24px minmax(0,1fr);gap:6px;padding:7px 8px;
+      border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+    .row[data-active="true"]{background:#3b332d}
+    .key{color:#e49a4f;font-family:"Cascadia Code",monospace}
+    .help{padding:5px 8px 2px;color:#b9ada1;font-size:11px;border-top:1px solid #4b423a}
+    @media(prefers-reduced-motion:no-preference){.popup{transition:opacity 140ms ease}}
+  `
+  const list = document.createElement("div")
+  list.className = "popup"
+  list.setAttribute("role", "listbox")
+  shadow.append(style, list)
+  document.documentElement.append(host)
+
+  const close = () => {
+    host.style.display = "none"
+    list.replaceChildren()
+  }
+
+  return {
+    show(edges, highlightedEdgeId, caret) {
+      if (!edges.length) {
+        close()
+        return
+      }
+      list.replaceChildren()
+      for (const row of toPopupRows(edges, highlightedEdgeId)) {
+        const item = document.createElement("div")
+        item.className = "row"
+        item.dataset.active = String(row.active)
+        item.dataset.edgeId = row.id
+        item.setAttribute("role", "option")
+        item.setAttribute("aria-selected", String(row.active))
+        item.setAttribute("aria-posinset", String(row.position))
+        item.setAttribute("aria-setsize", String(row.size))
+        const shortcut = document.createElement("span")
+        shortcut.className = "key"
+        shortcut.textContent = row.shortcut ?? "·"
+        const text = document.createElement("span")
+        text.textContent = row.text
+        item.append(shortcut, text)
+        item.addEventListener("pointerdown", event => {
+          event.preventDefault()
+          callbacks.restoreSelection?.()
+          callbacks.onSelect(row.id)
+        })
+        list.append(item)
+      }
+      const help = document.createElement("div")
+      help.className = "help"
+      help.textContent = "↑↓ 选择　Enter/数字确认　Esc 关闭"
+      list.append(help)
+      host.style.display = "block"
+      host.style.visibility = "hidden"
+      const bounds = list.getBoundingClientRect()
+      const placement = layoutPopup(
+        caret,
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: bounds.width, height: bounds.height },
+      )
+      host.style.left = `${placement.left}px`
+      host.style.top = `${placement.top}px`
+      host.style.visibility = "visible"
+      list.querySelector<HTMLElement>('.row[data-active="true"]')?.scrollIntoView({
+        block: "nearest",
+      })
+    },
+    close,
+    destroy() {
+      host.remove()
+    },
+  }
+}

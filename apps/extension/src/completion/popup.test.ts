@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest"
+import type { CompressedEdge } from "./trie"
+import { layoutPopup, toPopupRows } from "./popup"
+
+const edges = ["最长候选文本", "第二候选", "第三", "第四"].map(
+  (text, index) =>
+    ({
+      id: `edge-${index}`,
+      text,
+      bestRank: index,
+      endpoint: {} as never,
+    }) satisfies CompressedEdge,
+)
+
+describe("completion popup", () => {
+  it("keeps every edge and gives number shortcuts only to the first three", () => {
+    const rows = toPopupRows(edges, "edge-3")
+
+    expect(rows.map(row => row.shortcut)).toEqual(["1", "2", "3", undefined])
+    expect(rows).toHaveLength(4)
+    expect(rows[3]).toMatchObject({ active: true, position: 4, size: 4 })
+  })
+
+  it("prefers above the caret and clamps to the viewport", () => {
+    expect(
+      layoutPopup(
+        { left: 280, top: 180, right: 282, bottom: 200 },
+        { width: 300, height: 240 },
+        { width: 160, height: 100 },
+      ),
+    ).toEqual({ left: 132, top: 72, side: "above" })
+  })
+
+  it("flips below when there is insufficient space above", () => {
+    expect(
+      layoutPopup(
+        { left: 10, top: 20, right: 12, bottom: 40 },
+        { width: 300, height: 240 },
+        { width: 160, height: 100 },
+      ).side,
+    ).toBe("below")
+  })
+})
