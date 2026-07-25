@@ -1,0 +1,15 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { evaluateAssertions } from "./assertions"
+import { publishProviderConfig, subscribeExtensionDebug } from "./bridge"
+import { DiagnosticConsole } from "./components/DiagnosticConsole"
+import { EditorStage } from "./components/EditorStage"
+import { ScenarioControls } from "./components/ScenarioControls"
+import { createDiagnosticStore } from "./diagnostics"
+import { placeScenarioCaret } from "./editor-model"
+import { SCENARIOS, type EditorKind } from "./scenarios"
+
+export function App(){const store=useMemo(()=>createDiagnosticStore(),[]);const[kind,setKind]=useState<EditorKind>("contenteditable");const[scenarioId,setScenarioId]=useState("idle");const[mode,setMode]=useState<"deterministic"|"real">("deterministic");const[delay,setDelay]=useState(350);const[fail,setFail]=useState(false);const[resetToken,setResetToken]=useState(0);const[entries,setEntries]=useState(store.snapshot());const scenario=SCENARIOS.find(item=>item.id===scenarioId)??SCENARIOS[0];const stage=useRef<HTMLElement|null>(null)
+  useEffect(()=>subscribeExtensionDebug(window,store),[store]);useEffect(()=>store.subscribe(()=>setEntries(store.snapshot())),[store]);useEffect(()=>publishProviderConfig(document,{mode,delayMs:delay,fail:fail||scenario.id==="failure",candidates:scenario.candidates}),[mode,delay,fail,scenario]);
+  const onDomEvent=useCallback((name:string,data:Record<string,unknown>)=>store.append("playground",name.includes("input")||name.includes("composition")?"input":"dom",name,data),[store]);
+  const assertions=evaluateAssertions(scenario.id,entries);const connected=entries.some(item=>item.source==="extension");
+  return <main><header><div><span className="eyebrow">Browser Distill / Developer Tool</span><h1>Completion Dev Playground</h1><p>用真实浏览器插件验证字典树补全、输入事务和编辑器兼容性。</p></div><span className={connected?"status connected":"status"}>{connected?"插件日志已连接":"等待插件日志"}</span></header><div className="workspace"><aside><h2>场景控制</h2><ScenarioControls {...{kind,setKind,scenarioId,setScenarioId,mode,setMode,delay,setDelay,fail,setFail}} onReset={()=>{store.clear();setResetToken(value=>value+1)}} onFocus={()=>{const root=document.querySelector<HTMLElement>(".editor-stage");if(root)placeScenarioCaret(root,kind,scenario)}}/><h2>实时断言</h2><ul className="assertions">{assertions.map(item=><li key={item.id} data-status={item.status}><b>{item.status}</b><span>{item.label}</span><small>{item.detail}</small></li>)}</ul></aside><section className="document-panel" ref={node=>{stage.current=node}}><div className="panel-heading"><div><h2>{scenario.name}</h2><p>{scenario.description}</p></div><code>{kind}</code></div><EditorStage {...{kind,scenario,resetToken,onDomEvent}}/><div className="hint">停留 1 秒等待建议。可直接输入、粘贴、移动光标，或使用数字键和方向键选择。</div></section><section className="logs-panel"><div className="panel-heading"><div><h2>诊断日志</h2><p>{entries.length} 条事件，最多保留 2,000 条</p></div></div><DiagnosticConsole store={store}/></section></div></main>}
