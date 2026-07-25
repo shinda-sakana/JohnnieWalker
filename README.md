@@ -75,6 +75,19 @@ references/topic.md
 
 ## 验证命令
 
+### 文档编辑提示
+
+扩展会在受支持的编辑器光标停止输入 1 秒后，从全部当前知识 Skills 检索相关内容并生成候选。
+候选以压缩字典树逐段插入，支持数字键 1/2/3、方向键、Enter 和 Esc；中文输入法组词期间不会
+拦截按键。密码、支付和显式敏感编辑区域不会启用补全。
+
+本地验收页位于 `apps/extension/fixtures/editor-suggestions.html`。分别运行 `pnpm dev`、
+`pnpm --filter @browser-distill/extension build` 和
+`python -m http.server 4173 --directory apps/extension/fixtures`，然后在 Chrome 中加载
+`apps/extension/build/chrome-mv3-prod` 并打开 `http://127.0.0.1:4173/editor-suggestions.html`。
+飞书、语雀和钉钉的发布检查记录在 `docs/testing/document-editing-suggestions.md`。光标附近的
+有限上下文会发送到本地 Next.js 服务，再由当前配置的模型网关处理。
+
 ```bash
 pnpm test
 pnpm typecheck

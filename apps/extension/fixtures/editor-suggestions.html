@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>文档编辑提示验收页</title>
+    <style>
+      :root { color:#24201c; background:#f3eee6; font-family:"Segoe UI",sans-serif }
+      body { max-width:920px; margin:0 auto; padding:40px 24px 80px }
+      h1 { margin-bottom:8px }
+      .instructions { color:#625a52; line-height:1.7 }
+      .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:20px; margin-top:28px }
+      section { padding:18px; border:1px solid #ded4c8; border-radius:12px; background:#fcf9f4 }
+      label { display:block; margin-bottom:8px; font-weight:650 }
+      input,textarea,[contenteditable] { box-sizing:border-box; width:100%; min-height:44px; padding:12px;
+        border:1px solid #9f9285; border-radius:8px; background:white; color:#24201c; font:inherit }
+      textarea { min-height:120px }
+      [contenteditable] { min-height:150px; line-height:1.7 }
+      .scroll-editor { max-height:130px; overflow:auto }
+      button { margin:10px 8px 0 0; padding:9px 12px; border:0; border-radius:8px;
+        background:#c96f45; color:white; cursor:pointer }
+    </style>
+  </head>
+  <body>
+    <h1>文档编辑提示验收页</h1>
+    <p class="instructions">
+      在任一非敏感编辑器中放置光标并停止输入 1 秒。检查全部候选、最长优先排序、数字键
+      1/2/3、方向键、Enter、Esc、中文输入法、粘贴、滚动和撤销。密码框与敏感区域不得弹出提示。
+    </p>
+    <div class="grid">
+      <section>
+        <label for="native-input">原生单行输入框</label>
+        <input id="native-input" value="项目进入验证阶段后，团队需要" />
+        <button data-place-caret="native-input">移动到末尾</button>
+      </section>
+      <section>
+        <label for="native-textarea">原生多行输入框</label>
+        <textarea id="native-textarea">为了降低发布风险，项目组准备</textarea>
+        <button data-replace="native-textarea">程序化替换内容</button>
+      </section>
+      <section>
+        <label>标准 contenteditable</label>
+        <div id="rich-editor" contenteditable="true">
+          <p>本轮评审已经确认了核心目标。</p>
+          <p>接下来需要</p>
+        </div>
+        <button data-place-rich-caret="rich-editor">移动富文本光标</button>
+      </section>
+      <section>
+        <label>可滚动 contenteditable</label>
+        <div class="scroll-editor" contenteditable="true">
+          <p>第一段用于制造滚动空间。</p><p>第二段包含当前上下文。</p>
+          <p>第三段描述已有风险。</p><p>第四段准备继续输入：</p>
+        </div>
+      </section>
+      <section>
+        <label for="password">密码框（不得启用）</label>
+        <input id="password" type="password" value="secret" />
+      </section>
+      <section data-sensitive="true">
+        <label>敏感编辑区域（不得启用）</label>
+        <div contenteditable="true">这里的文本不能发送给补全服务。</div>
+      </section>
+    </div>
+    <script>
+      document.querySelectorAll("[data-place-caret]").forEach(button => {
+        button.addEventListener("click", () => {
+          const input = document.getElementById(button.dataset.placeCaret)
+          input.focus()
+          input.setSelectionRange(input.value.length, input.value.length)
+        })
+      })
+      document.querySelectorAll("[data-replace]").forEach(button => {
+        button.addEventListener("click", () => {
+          const input = document.getElementById(button.dataset.replace)
+          input.value = "外部程序已经替换了当前文本，系统应重新建立锚点。"
+          input.focus()
+          input.setSelectionRange(input.value.length, input.value.length)
+          input.dispatchEvent(new InputEvent("input", { bubbles:true, inputType:"insertText" }))
+        })
+      })
+      document.querySelectorAll("[data-place-rich-caret]").forEach(button => {
+        button.addEventListener("click", () => {
+          const editor = document.getElementById(button.dataset.placeRichCaret)
+          const range = document.createRange()
+          range.selectNodeContents(editor)
+          range.collapse(false)
+          const selection = getSelection()
+          selection.removeAllRanges()
+          selection.addRange(range)
+          editor.focus()
+        })
+      })
+    </script>
+  </body>
+</html>
