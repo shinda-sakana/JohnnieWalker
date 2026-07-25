@@ -61,4 +61,19 @@ describe("background completion proxy", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" })
     await vi.waitFor(() => expect(backgroundSignal?.aborted).toBe(true))
   })
+
+  it("uses globally unique request ids across independent clients", async () => {
+    const ids: string[] = []
+    const send = async (message: { requestId: string }) => {
+      ids.push(message.requestId)
+      return output
+    }
+    await Promise.all([
+      createCompletionMessageClient(send)(input),
+      createCompletionMessageClient(send)(input),
+    ])
+
+    expect(new Set(ids).size).toBe(2)
+    expect(ids.every(id => /^[0-9a-f-]{36}$/i.test(id))).toBe(true)
+  })
 })

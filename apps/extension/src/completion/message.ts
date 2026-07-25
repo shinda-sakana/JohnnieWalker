@@ -12,12 +12,11 @@ export type CompletionMessage =
     }
 
 type SendMessage = (message: CompletionMessage) => Promise<unknown>
-let nextRequestId = 1
 
 export function createCompletionMessageClient(sendMessage: SendMessage) {
   return async (input: CompletionRequest, signal?: AbortSignal): Promise<CompletionResponse> => {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
-    const requestId = `completion-${nextRequestId++}`
+    const requestId = crypto.randomUUID()
     const response = sendMessage({ type: "document-completion", requestId, input })
     if (!signal) return (await response) as CompletionResponse
     let rejectAbort: ((reason?: unknown) => void) | undefined
