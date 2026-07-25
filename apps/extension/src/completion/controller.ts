@@ -4,6 +4,7 @@ import type {
 } from "@browser-distill/shared"
 import type { EditorAdapter, EditorContext, InputEditorChange } from "./editor"
 import { derivePureInsertion } from "./input-delta"
+import type { CompletionDebugSink } from "./debug"
 import type { CompletionPopup } from "./popup"
 import {
   initialCompletionState,
@@ -28,6 +29,7 @@ export function createCompletionController(deps: {
   pageTitle?: string
   setTimer?: (callback: () => void, delay: number) => unknown
   clearTimer?: (timer: unknown) => void
+  debug?: CompletionDebugSink
 }) {
   const eventSource = deps.eventSource ?? document
   const getActiveTarget = deps.getActiveTarget ?? (() => document.activeElement)
@@ -44,6 +46,7 @@ export function createCompletionController(deps: {
   let lastContext: EditorContext | undefined
   let pendingInput: { context: EditorContext; collapsed: boolean } | undefined
   let compositionBaseline: { context: EditorContext; collapsed: boolean } | undefined
+  const debug: CompletionDebugSink = deps.debug ?? (() => undefined)
 
   const cancelTimer = () => {
     if (timer === undefined) return
@@ -52,6 +55,7 @@ export function createCompletionController(deps: {
   }
 
   const apply = (effect: CompletionEffect) => {
+    debug("effect", effect.type, effect as unknown as Record<string, unknown>)
     switch (effect.type) {
       case "schedule-prediction":
         cancelTimer()
@@ -81,10 +85,12 @@ export function createCompletionController(deps: {
           anchorFingerprint: effect.anchor,
           revision: effect.revision,
         }
+        debug("request", "controller-start", { anchor: effect.anchor, revision: effect.revision, adapter: adapter.id })
         void deps
           .complete(input, current.signal)
           .then(response => {
             if (current.signal.aborted) return
+            debug("request", "controller-success", { anchor: response.anchorFingerprint, revision: response.revision, candidateCount: response.candidates.length })
             dispatch({
               type: "prediction-succeeded",
               anchor: response.anchorFingerprint,
@@ -93,6 +99,7 @@ export function createCompletionController(deps: {
             })
           })
           .catch(error => {
+            debug("request", current.signal.aborted ? "controller-abort" : "controller-failure", { message: (error as Error).message })
             if (!current.signal.aborted && (error as { name?: string }).name !== "AbortError")
               dispatch({ type: "prediction-failed" })
           })
@@ -104,6 +111,7 @@ export function createCompletionController(deps: {
         const result = adapter.insertText(effect.text)
         internalInsertion = false
         const anchor = adapter.fingerprint()
+        debug("insertion", result.ok ? "attempt-succeeded" : "attempt-failed", { text: effect.text, anchor, adapter: adapter.id })
         dispatch(
           result.ok && anchor && adapter.verifyInsertion(effect.text)
             ? { type: "insertion-succeeded", anchor }
@@ -113,26 +121,32 @@ export function createCompletionController(deps: {
         break
       }
       case "render-popup": {
+        debug("popup", "show", { edgeCount: effect.edges.length, highlightedEdgeId: effect.highlightedEdgeId })
         const caret = adapter?.getCaretRect()
         if (caret) deps.popup.show(effect.edges, effect.highlightedEdgeId, caret)
         else deps.popup.close()
         break
       }
       case "render-loading": {
+        debug("popup", "loading", {})
         const caret = adapter?.getCaretRect()
         if (caret) deps.popup.showLoading(caret)
         else deps.popup.close()
         break
       }
       case "close-popup":
+        debug("popup", "close", {})
         deps.popup.close()
         break
     }
   }
 
   const dispatch = (event: CompletionEvent) => {
+    const previous = state
+    debug("session", "event", event as unknown as Record<string, unknown>)
     const result = reduceCompletion(state, event)
     state = result.state
+    debug("session", "state-transition", { event: event.type, previousPhase: previous.phase, phase: state.phase, previousRevision: previous.revision, revision: state.revision, committedText: state.committedText })
     result.effects.forEach(apply)
     return result.effects.length > 0
   }
@@ -178,6 +192,7 @@ export function createCompletionController(deps: {
     const inserted = baseline
       ? derivePureInsertion(baseline.context, nextContext, change, baseline.collapsed)
       : undefined
+    debug("input", inserted ? "external-input-matched" : "external-input-mismatched", { inputType: change.inputType, data: change.data, inserted, anchor, collapsed: baseline?.collapsed })
     dispatch(
       inserted
         ? { type: "external-input-matched", text: inserted, anchor }
@@ -244,7 +259,9 @@ export function createCompletionController(deps: {
     }
     observeAdapter(next)
     const anchor = next.fingerprint()
-    if (anchor && anchor !== state.anchor) dispatch({ type: "anchor-changed", anchor })
+    const changed = Boolean(anchor && anchor !== state.anchor)
+    if (anchor && changed) dispatch({ type: "anchor-changed", anchor })
+    if (anchor) debug("anchor", "checked", { anchor, adapter: next.id, changed })
     lastContext = next.readContext()
   }
 

@@ -1,0 +1,4 @@
+import { expect, it, vi } from "vitest"
+import { createDiagnosticStore } from "./diagnostics"
+import { publishProviderConfig, subscribeExtensionDebug } from "./bridge"
+it("publishes config and removes debug listener",()=>{const store=createDiagnosticStore();publishProviderConfig(document,{mode:"deterministic",delayMs:20,fail:false,candidates:["a","b","c","d","e"]});expect(document.querySelector("#browser-distill-completion-config")?.textContent).toContain("deterministic");const stop=subscribeExtensionDebug(window,store);window.dispatchEvent(new CustomEvent("browser-distill:completion-debug",{detail:{category:"request",name:"start",data:{}}}));expect(store.snapshot()).toHaveLength(1);stop();window.dispatchEvent(new CustomEvent("browser-distill:completion-debug",{detail:{category:"request",name:"again",data:{}}}));expect(store.snapshot()).toHaveLength(1)})

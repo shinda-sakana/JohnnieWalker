@@ -6,7 +6,9 @@ import {
   createNativeControlAdapter,
 } from "../completion/native-adapters"
 import { createCompletionPopup } from "../completion/popup"
-import { createSiteAdapters } from "../completion/site-adapters"
+import { createSiteAdapters, siteRootSelectors } from "../completion/site-adapters"
+import { createDomDebugSink, isCompletionDebugPage } from "../completion/debug"
+import { createPlaygroundCompletionProvider, readPlaygroundProviderConfig } from "../completion/playground-provider"
 
 export const config: PlasmoCSConfig = {
   matches: ["http://*/*", "https://*/*"],
@@ -14,7 +16,13 @@ export const config: PlasmoCSConfig = {
   run_at: "document_idle",
 }
 
+const debugging = isCompletionDebugPage(new URL(location.href), document)
+const debug = debugging ? createDomDebugSink({ dispatchEvent: event => window.dispatchEvent(event), CustomEvent }) : undefined
+const playgroundAdapter = (id: string, rootSelectors: readonly string[]) => ({
+  ...createContentEditableAdapter({ rootSelectors: [...rootSelectors] }), id: `playground-${id}`,
+})
 const adapters = [
+  ...(debugging ? [playgroundAdapter("feishu", siteRootSelectors.feishu.slice(0, 3)), playgroundAdapter("yuque", siteRootSelectors.yuque.slice(0, 3)), playgroundAdapter("dingtalk", siteRootSelectors.dingtalk.slice(0, 3))] : []),
   ...createSiteAdapters(location.href),
   createNativeControlAdapter(),
   createContentEditableAdapter(),
@@ -27,7 +35,10 @@ const popup = createCompletionPopup({
 controller = createCompletionController({
   adapters,
   popup,
-  complete: api.complete,
+  complete: debugging && debug
+    ? createPlaygroundCompletionProvider(() => readPlaygroundProviderConfig(document), debug, api.complete)
+    : api.complete,
+  debug,
 })
 controller.start()
 

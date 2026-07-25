@@ -21,7 +21,7 @@ export function createDiagnosticStore(capacity = 2_000) {
     append(source: DebugSource, category: DebugCategory, name: string, data: Record<string, unknown>) { entries.push({ sequence: ++sequence, timestamp: Date.now(), source, category, name, data: sanitizeDebugData(data) }); if (entries.length > capacity) entries = entries.slice(-capacity); notify() },
     clear() { entries = []; notify() },
     snapshot: () => entries.slice(),
-    subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener) },
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
   }
 }
 export function filterEntries(entries: CompletionDebugEntry[], filters: { source?: DebugSource | "all"; category?: DebugCategory | "all"; search?: string }) { const search=(filters.search??"").toLowerCase(); return entries.filter(entry => (!filters.source || filters.source === "all" || entry.source === filters.source) && (!filters.category || filters.category === "all" || entry.category === filters.category) && (!search || JSON.stringify(entry).toLowerCase().includes(search))) }
