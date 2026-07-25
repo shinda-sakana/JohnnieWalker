@@ -29,23 +29,23 @@
 - Produces: `consumeText(root, text): { matched: true; root: TrieNode } | { matched: false }`.
 - Produces: `needsExpansion(root): boolean` for terminal, branch, and leaf roots.
 
-- [ ] **Step 1: Write failing trie tests**
+- [x] **Step 1: Write failing trie tests**
 
 Test matching single and multiple characters, emoji as one code point, mismatch after a valid prefix
 remaining atomic, and expansion decisions for single-child, branch, terminal, and leaf nodes.
 
-- [ ] **Step 2: Run tests and verify RED**
+- [x] **Step 2: Run tests and verify RED**
 
 Run: `pnpm --filter @browser-distill/extension test -- src/completion/trie.test.ts`
 
 Expected: FAIL because `consumeText` and `needsExpansion` are missing.
 
-- [ ] **Step 3: Implement minimal immutable consumption**
+- [x] **Step 3: Implement minimal immutable consumption**
 
 Walk `Array.from(text)` without mutating `root`. Return only the final node after every character
 matches. `needsExpansion` returns `root.terminal || root.children.size !== 1`.
 
-- [ ] **Step 4: Run tests and verify GREEN**
+- [x] **Step 4: Run tests and verify GREEN**
 
 Run: `pnpm --filter @browser-distill/extension test -- src/completion/trie.test.ts`
 
@@ -66,29 +66,29 @@ Expected: PASS.
 - Changes: input `EditorChange` includes `inputType?: string`, `data?: string | null`, and `isComposing?: boolean`.
 - Produces: `derivePureInsertion(previous, next, metadata): string | undefined`.
 
-- [ ] **Step 1: Write failing metadata and delta tests**
+- [x] **Step 1: Write failing metadata and delta tests**
 
 Test native metadata propagation and pure insertion derivation for typing, paste-style context diff,
 emoji, capped-context suffix verification, unchanged duplicate events, deletion, replacement,
 changed after-context, and ambiguous diffs.
 
-- [ ] **Step 2: Run tests and verify RED**
+- [x] **Step 2: Run tests and verify RED**
 
 Run: `pnpm --filter @browser-distill/extension test -- src/completion/native-adapters.test.ts src/completion/input-delta.test.ts`
 
 Expected: FAIL because metadata is discarded and the delta helper is missing.
 
-- [ ] **Step 3: Implement event metadata propagation**
+- [x] **Step 3: Implement event metadata propagation**
 
 Forward fields from real `InputEvent` objects. Composition and blur event shapes remain unchanged.
 
-- [ ] **Step 4: Implement conservative pure-insertion derivation**
+- [x] **Step 4: Implement conservative pure-insertion derivation**
 
 Accept only `insert*` input types, unchanged `after` context, and a non-empty suffix proven by both
 context comparison and event data when data is present. Return `undefined` for destructive,
 replacement, unchanged, or ambiguous changes.
 
-- [ ] **Step 5: Run tests and verify GREEN**
+- [x] **Step 5: Run tests and verify GREEN**
 
 Run: `pnpm --filter @browser-distill/extension test -- src/completion/native-adapters.test.ts src/completion/input-delta.test.ts`
 
@@ -108,44 +108,44 @@ Expected: PASS.
 - Replaces: generic `external-input` with `external-input-matched { text, anchor }` and `external-input-mismatched { anchor? }`.
 - Controller retains `lastContext` for the active binding and classifies each external transaction.
 
-- [ ] **Step 1: Write failing reducer tests**
+- [x] **Step 1: Write failing reducer tests**
 
 Test local subtree promotion with no request on a single-child root, immediate request at branch,
 terminal, and leaf roots, atomic mismatch delayed by 1,000 ms, empty-tree mismatch, and revision/
 committed-text updates.
 
-- [ ] **Step 2: Run reducer tests and verify RED**
+- [x] **Step 2: Run reducer tests and verify RED**
 
 Run: `pnpm --filter @browser-distill/extension test -- src/completion/session.test.ts`
 
 Expected: FAIL because the manual-input events are missing.
 
-- [ ] **Step 3: Implement reducer transitions**
+- [x] **Step 3: Implement reducer transitions**
 
 Matched input cancels stale work, promotes the consumed root, updates anchor/revision/committed text,
 and renders remaining edges. Emit an immediate request only when `needsExpansion` is true. Mismatch
 clears state and schedules the existing 1,000 ms prediction.
 
-- [ ] **Step 4: Write failing controller and IME tests**
+- [x] **Step 4: Write failing controller and IME tests**
 
 Test a verified matching input avoiding a request, branch-point input requesting immediately,
 mismatch restarting the timer, empty tree, context snapshot refresh, composition inputs ignored,
 composition-end finalized delta consumed once, and internal insertion unchanged.
 
-- [ ] **Step 5: Implement controller snapshot classification**
+- [x] **Step 5: Implement controller snapshot classification**
 
 Capture context when binding/anchor activates and after every handled change. Ignore unchanged
 duplicate input events. During composition preserve the pre-composition snapshot; on composition end
 derive and dispatch the finalized transaction once. Subsequent duplicate input with identical
 context is ignored.
 
-- [ ] **Step 6: Run focused verification**
+- [x] **Step 6: Run focused verification**
 
 Run: `pnpm --filter @browser-distill/extension test -- src/completion/trie.test.ts src/completion/input-delta.test.ts src/completion/native-adapters.test.ts src/completion/session.test.ts src/completion/controller.test.ts`
 
 Expected: PASS.
 
-- [ ] **Step 7: Run full verification and commit**
+- [x] **Step 7: Run full verification and commit**
 
 Run: `pnpm test`, `pnpm typecheck`, and `pnpm build`.
 

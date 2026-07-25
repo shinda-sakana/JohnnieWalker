@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { buildTrie, listCompressedEdges, mergeCandidates, selectEdge } from "./trie"
+import {
+  buildTrie,
+  consumeText,
+  listCompressedEdges,
+  mergeCandidates,
+  needsExpansion,
+  selectEdge,
+} from "./trie"
 
 describe("completion trie", () => {
   it("enumerates every branch and sorts longer compressed edges first", () => {
@@ -52,5 +59,29 @@ describe("completion trie", () => {
 
     expect(before.map(edge => edge.text)).toEqual(["乙分支", "甲分支"])
     expect(after.find(edge => edge.text === "乙分支")?.id).toBe(before[0].id)
+  })
+
+  it("atomically consumes matching Unicode text without retaining a partial mismatch", () => {
+    const root = buildTrie(["😀继续工作", "😀继续验证"])
+    const emoji = consumeText(root, "😀继续")
+    expect(emoji.matched).toBe(true)
+    if (emoji.matched)
+      expect(listCompressedEdges(emoji.root).map(edge => edge.text)).toEqual(["工作", "验证"])
+
+    expect(consumeText(root, "😀继错")).toEqual({ matched: false })
+    expect(listCompressedEdges(root)[0].text).toBe("😀继续")
+  })
+
+  it("requests expansion only at branches, terminals, and leaves", () => {
+    const root = buildTrie(["项目验证", "项目交付"])
+    const path = consumeText(root, "项")
+    const branch = consumeText(root, "项目")
+    const terminal = consumeText(buildTrie(["继续", "继续工作"]), "继续")
+    const leaf = consumeText(buildTrie(["完成"]), "完成")
+
+    expect(path.matched && needsExpansion(path.root)).toBe(false)
+    expect(branch.matched && needsExpansion(branch.root)).toBe(true)
+    expect(terminal.matched && needsExpansion(terminal.root)).toBe(true)
+    expect(leaf.matched && needsExpansion(leaf.root)).toBe(true)
   })
 })

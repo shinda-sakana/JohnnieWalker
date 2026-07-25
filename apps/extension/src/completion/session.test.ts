@@ -42,7 +42,7 @@ describe("completion session", () => {
     })
   })
 
-  it("suppresses suggestion keys during composition and restarts after composition", () => {
+  it("suppresses suggestion keys during composition and waits for the finalized delta", () => {
     const anchored = reduceCompletion(initialCompletionState(), {
       type: "anchor-changed",
       anchor: "editor:1",
@@ -52,6 +52,7 @@ describe("completion session", () => {
       reduceCompletion(composing.state, { type: "digit-pressed", digit: 1 }).effects,
     ).toEqual([])
     const ended = reduceCompletion(composing.state, { type: "composition-ended" })
+    expect(ended.state.composing).toBe(false)
     expect(ended.effects).toContainEqual({ type: "schedule-prediction", delayMs: 1_000 })
   })
 
@@ -65,10 +66,56 @@ describe("completion session", () => {
     })
     expect(stale.state.trie).toBe(showing.trie)
 
-    const changed = reduceCompletion(showing, { type: "external-input" })
+    const changed = reduceCompletion(showing, {
+      type: "external-input-mismatched",
+      anchor: "editor:changed",
+    })
     expect(changed.state.trie).toBeUndefined()
     expect(changed.state.revision).toBe(showing.revision + 1)
     expect(changed.effects).toContainEqual({ type: "cancel-prediction" })
+  })
+
+  it("consumes matching input locally until it reaches a branch point", () => {
+    const showing = showSpecificCandidates(["项目验证", "项目交付"])
+    const onPath = reduceCompletion(showing, {
+      type: "external-input-matched",
+      text: "项",
+      anchor: "editor:after-item",
+    })
+
+    expect(onPath.state.trie).toBeDefined()
+    expect(onPath.state.committedText).toBe("项")
+    expect(onPath.state.revision).toBe(showing.revision + 1)
+    expect(onPath.effects).not.toContainEqual(expect.objectContaining({ type: "request-prediction" }))
+
+    const atBranch = reduceCompletion(onPath.state, {
+      type: "external-input-matched",
+      text: "目",
+      anchor: "editor:after-project",
+    })
+    expect(atBranch.effects).toContainEqual({
+      type: "request-prediction",
+      anchor: "editor:after-project",
+      revision: showing.revision + 2,
+    })
+  })
+
+  it("treats mismatch and an empty trie as delayed reprediction", () => {
+    const showing = showSpecificCandidates(["项目验证", "项目交付"])
+    const mismatch = reduceCompletion(showing, {
+      type: "external-input-matched",
+      text: "错",
+      anchor: "editor:mismatch",
+    })
+    expect(mismatch.state.trie).toBeUndefined()
+    expect(mismatch.effects).toContainEqual({ type: "schedule-prediction", delayMs: 1_000 })
+
+    const empty = reduceCompletion(
+      reduceCompletion(initialCompletionState(), { type: "anchor-changed", anchor: "empty" }).state,
+      { type: "external-input-matched", text: "新", anchor: "empty:after" },
+    )
+    expect(empty.state.trie).toBeUndefined()
+    expect(empty.effects).toContainEqual({ type: "schedule-prediction", delayMs: 1_000 })
   })
 
   it("lets arrows reach the fourth branch and Enter inserts its compressed edge", () => {
@@ -114,6 +161,10 @@ describe("completion session", () => {
 })
 
 function showCandidates() {
+  return showSpecificCandidates(candidates)
+}
+
+function showSpecificCandidates(values: string[]) {
   const anchored = reduceCompletion(initialCompletionState(), {
     type: "anchor-changed",
     anchor: "editor:1",
@@ -123,6 +174,6 @@ function showCandidates() {
     type: "prediction-succeeded",
     anchor: "editor:1",
     revision: requesting.revision,
-    candidates,
+    candidates: values,
   }).state
 }

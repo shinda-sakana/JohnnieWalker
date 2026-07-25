@@ -74,6 +74,23 @@ export function selectEdge(root: TrieNode, edgeId: string) {
   return { insertedText: edge.text, root: edge.endpoint }
 }
 
+export function consumeText(
+  root: TrieNode,
+  text: string,
+): { matched: true; root: TrieNode } | { matched: false } {
+  if (!text) return { matched: false }
+  let current = root
+  for (const character of Array.from(text)) {
+    const child = current.children.get(character)
+    if (!child) return { matched: false }
+    current = child
+  }
+  return { matched: true, root: current }
+}
+
+export const needsExpansion = (root: TrieNode) =>
+  root.terminal || root.children.size !== 1
+
 function clone(root: TrieNode): TrieNode {
   return {
     id: root.id,

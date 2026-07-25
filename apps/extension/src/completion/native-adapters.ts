@@ -62,6 +62,13 @@ export function createNativeControlAdapter(
       return true
     },
     binding: () => control,
+    isSelectionCollapsed: () =>
+      Boolean(
+        control &&
+          control.selectionStart !== null &&
+          control.selectionEnd !== null &&
+          control.selectionStart === control.selectionEnd,
+      ),
     readContext(): EditorContext | undefined {
       if (!control || control.selectionStart === null || control.selectionEnd === null) return
       return {
@@ -92,15 +99,28 @@ export function createNativeControlAdapter(
     },
     observe(listener) {
       if (!control) return () => undefined
-      const entries: Array<[string, EditorChange["type"]]> = [
-        ["input", "input"],
-        ["select", "selection"],
-        ["compositionstart", "composition-start"],
-        ["compositionend", "composition-end"],
-        ["blur", "blur"],
-      ]
-      const registrations = entries.map(([eventName, type]) => {
-        const handler = () => listener({ type })
+      const entries = ["beforeinput", "input", "select", "compositionstart", "compositionend", "blur"] as const
+      const registrations = entries.map(eventName => {
+        const handler = (event: Event) => {
+          if (eventName === "beforeinput" || eventName === "input") {
+            const input = event as InputEvent
+            listener({
+              type: eventName === "beforeinput" ? "before-input" : "input",
+              inputType: input.inputType,
+              data: input.data,
+              isComposing: input.isComposing,
+              defaultPrevented: input.defaultPrevented,
+            })
+            return
+          }
+          const types = {
+            select: "selection",
+            compositionstart: "composition-start",
+            compositionend: "composition-end",
+            blur: "blur",
+          } as const
+          listener({ type: types[eventName] })
+        }
         control!.addEventListener(eventName, handler)
         return [eventName, handler] as const
       })
@@ -162,6 +182,7 @@ export function createContentEditableAdapter(options: ContentEditableOptions = {
       return true
     },
     binding: () => root,
+    isSelectionCollapsed: () => Boolean(selectionRange()?.collapsed),
     readContext: context,
     getCaretRect() {
       const range = selectionRange()
@@ -200,12 +221,31 @@ export function createContentEditableAdapter(options: ContentEditableOptions = {
     },
     observe(listener) {
       if (!root || !documentObject) return () => undefined
-      const registrations: Array<[EventTarget, string, EventListener, EditorChange["type"]]> = [
-        [root, "input", () => listener({ type: "input" }), "input"],
-        [root, "compositionstart", () => listener({ type: "composition-start" }), "composition-start"],
-        [root, "compositionend", () => listener({ type: "composition-end" }), "composition-end"],
-        [root, "blur", () => listener({ type: "blur" }), "blur"],
-        [documentObject, "selectionchange", () => listener({ type: "selection" }), "selection"],
+      const registrations: Array<[EventTarget, string, EventListener]> = [
+        [root, "beforeinput", event => {
+          const input = event as InputEvent
+          listener({
+            type: "before-input",
+            inputType: input.inputType,
+            data: input.data,
+            isComposing: input.isComposing,
+            defaultPrevented: input.defaultPrevented,
+          })
+        }],
+        [root, "input", event => {
+          const input = event as InputEvent
+          listener({
+            type: "input",
+            inputType: input.inputType,
+            data: input.data,
+            isComposing: input.isComposing,
+            defaultPrevented: input.defaultPrevented,
+          })
+        }],
+        [root, "compositionstart", () => listener({ type: "composition-start" })],
+        [root, "compositionend", () => listener({ type: "composition-end" })],
+        [root, "blur", () => listener({ type: "blur" })],
+        [documentObject, "selectionchange", () => listener({ type: "selection" })],
       ]
       registrations.forEach(([target, eventName, handler]) =>
         target.addEventListener(eventName, handler),

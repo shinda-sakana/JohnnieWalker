@@ -2,7 +2,8 @@ import type {
   CompletionRequest,
   CompletionResponse,
 } from "@browser-distill/shared"
-import type { EditorAdapter } from "./editor"
+import type { EditorAdapter, EditorContext, InputEditorChange } from "./editor"
+import { derivePureInsertion } from "./input-delta"
 import type { CompletionPopup } from "./popup"
 import {
   initialCompletionState,
@@ -40,6 +41,9 @@ export function createCompletionController(deps: {
   let request: AbortController | undefined
   let started = false
   let internalInsertion = false
+  let lastContext: EditorContext | undefined
+  let pendingInput: { context: EditorContext; collapsed: boolean } | undefined
+  let compositionBaseline: { context: EditorContext; collapsed: boolean } | undefined
 
   const cancelTimer = () => {
     if (timer === undefined) return
@@ -105,6 +109,7 @@ export function createCompletionController(deps: {
             ? { type: "insertion-succeeded", anchor }
             : { type: "insertion-failed" },
         )
+        lastContext = adapter.readContext()
         break
       }
       case "render-popup": {
@@ -132,19 +137,91 @@ export function createCompletionController(deps: {
     return result.effects.length > 0
   }
 
+  const sameCaretContext = (left: EditorContext, right: EditorContext) =>
+    left.before === right.before && left.after === right.after
+
+  const captureInputBaseline = () => {
+    const context = adapter?.readContext()
+    if (!context) return
+    return {
+      context,
+      collapsed: adapter?.isSelectionCollapsed?.() === true,
+    }
+  }
+
+  const rememberPendingInput = () => {
+    const baseline = captureInputBaseline()
+    pendingInput = baseline
+    if (!baseline) return
+    // `beforeinput` can be canceled by a listener registered after ours. If no
+    // matching `input` arrives in this turn, release the stale baseline so
+    // later caret movement is observed normally.
+    setTimeout(() => {
+      if (pendingInput === baseline) pendingInput = undefined
+    }, 0)
+  }
+
+  const handleExternalInput = (
+    change: InputEditorChange,
+    baseline = pendingInput,
+  ) => {
+    if (!adapter || change.isComposing) return
+    const nextContext = adapter.readContext()
+    const anchor = adapter.fingerprint()
+    pendingInput = undefined
+    if (!nextContext || !anchor) {
+      dispatch({ type: "external-input-mismatched", anchor })
+      lastContext = nextContext
+      return
+    }
+    if (lastContext && sameCaretContext(lastContext, nextContext)) return
+    const inserted = baseline
+      ? derivePureInsertion(baseline.context, nextContext, change, baseline.collapsed)
+      : undefined
+    dispatch(
+      inserted
+        ? { type: "external-input-matched", text: inserted, anchor }
+        : { type: "external-input-mismatched", anchor },
+    )
+    lastContext = nextContext
+  }
+
   const observeAdapter = (next: EditorAdapter) => {
     const nextBinding = next.binding?.()
     if (adapter !== next || observedBinding !== nextBinding) {
       stopObserving?.()
+      pendingInput = undefined
+      compositionBaseline = undefined
+      lastContext = undefined
       adapter = next
       observedBinding = nextBinding
       stopObserving = adapter.observe(change => {
         if (internalInsertion) return
-        if (change.type === "composition-start") dispatch({ type: "composition-started" })
-        else if (change.type === "composition-end") dispatch({ type: "composition-ended" })
-        else if (change.type === "blur") dispatch({ type: "deactivated" })
-        else if (change.type === "input") dispatch({ type: "external-input" })
-        else checkAnchor()
+        if (change.type === "before-input") {
+          if (!change.isComposing && !change.defaultPrevented) rememberPendingInput()
+        }
+        else if (change.type === "composition-start") {
+          compositionBaseline = captureInputBaseline()
+          pendingInput = undefined
+          dispatch({ type: "composition-started" })
+        }
+        else if (change.type === "composition-end") {
+          dispatch({ type: "composition-ended" })
+          const baseline = compositionBaseline
+          compositionBaseline = undefined
+          handleExternalInput(
+            { type: "input", inputType: "insertCompositionText", data: null },
+            baseline,
+          )
+        }
+        else if (change.type === "blur") {
+          pendingInput = undefined
+          compositionBaseline = undefined
+          lastContext = undefined
+          dispatch({ type: "deactivated" })
+        }
+        else if (change.type === "input") handleExternalInput(change)
+        else if (!pendingInput && !compositionBaseline) checkAnchor()
       })
     }
   }
@@ -158,6 +235,9 @@ export function createCompletionController(deps: {
         stopObserving = undefined
         adapter = undefined
         observedBinding = undefined
+        lastContext = undefined
+        pendingInput = undefined
+        compositionBaseline = undefined
         dispatch({ type: "deactivated" })
       }
       return
@@ -165,11 +245,12 @@ export function createCompletionController(deps: {
     observeAdapter(next)
     const anchor = next.fingerprint()
     if (anchor && anchor !== state.anchor) dispatch({ type: "anchor-changed", anchor })
+    lastContext = next.readContext()
   }
 
   const onFocus = () => checkAnchor()
   const onSelection = () => {
-    if (!internalInsertion) checkAnchor()
+    if (!internalInsertion && !pendingInput && !compositionBaseline) checkAnchor()
   }
   const onVisibility = () => {
     if (typeof document !== "undefined" && document.visibilityState === "hidden")
@@ -217,6 +298,9 @@ export function createCompletionController(deps: {
       stopObserving = undefined
       adapter = undefined
       observedBinding = undefined
+      lastContext = undefined
+      pendingInput = undefined
+      compositionBaseline = undefined
       dispatch({ type: "deactivated" })
       deps.popup.destroy()
     },

@@ -6,14 +6,23 @@ export type EditorContext = {
 
 export type InsertionResult = { ok: true } | { ok: false; reason: string }
 
-export type EditorChange = {
-  type: "input" | "selection" | "composition-start" | "composition-end" | "blur"
+export type InputEditorChange = {
+  type: "input" | "before-input"
+  inputType?: string
+  data?: string | null
+  isComposing?: boolean
+  defaultPrevented?: boolean
 }
+
+export type EditorChange =
+  | InputEditorChange
+  | { type: "selection" | "composition-start" | "composition-end" | "blur" }
 
 export interface EditorAdapter {
   readonly id: string
   detect(target: EventTarget | null): boolean
   binding?(): EventTarget | undefined
+  isSelectionCollapsed?(): boolean
   readContext(): EditorContext | undefined
   getCaretRect(): DOMRect | undefined
   fingerprint(): string | undefined

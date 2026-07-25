@@ -25,8 +25,8 @@ function input(overrides: Record<string, unknown> = {}) {
     removeEventListener(type: string, listener: (event: { type: string }) => void) {
       listeners.get(type)?.delete(listener)
     },
-    emit(type: string) {
-      listeners.get(type)?.forEach(listener => listener({ type }))
+    emit(type: string, event: { type: string; inputType?: string; data?: string | null; isComposing?: boolean } = { type }) {
+      listeners.get(type)?.forEach(listener => listener(event))
     },
     ...overrides,
   }
@@ -74,6 +74,33 @@ describe("native editor adapter", () => {
     target.emit("input")
 
     expect(changes).toEqual(["input", "composition-start", "composition-end", "blur"])
+  })
+
+  it("preserves native input metadata for trusted delta verification", () => {
+    const target = input()
+    const adapter = createNativeControlAdapter()
+    adapter.detect(target as never)
+    const changes: unknown[] = []
+    adapter.observe(change => changes.push(change))
+
+    target.emit("beforeinput", {
+      type: "beforeinput",
+      inputType: "insertText",
+      data: "验",
+      isComposing: false,
+    })
+    target.emit("input", {
+      type: "input",
+      inputType: "insertText",
+      data: "验",
+      isComposing: false,
+    })
+
+    expect(changes).toEqual([
+      { type: "before-input", inputType: "insertText", data: "验", isComposing: false },
+      { type: "input", inputType: "insertText", data: "验", isComposing: false },
+    ])
+    expect(adapter.isSelectionCollapsed?.()).toBe(true)
   })
 
   it("uses bounded blocks around the caret instead of the beginning of the field", () => {

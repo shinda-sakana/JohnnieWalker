@@ -1,7 +1,9 @@
 import {
   buildTrie,
+  consumeText,
   listCompressedEdges,
   mergeCandidates,
+  needsExpansion,
   selectEdge,
   type CompressedEdge,
   type TrieNode,
@@ -30,7 +32,8 @@ export type CompletionEffect =
 
 export type CompletionEvent =
   | { type: "anchor-changed"; anchor: string }
-  | { type: "external-input" }
+  | { type: "external-input-matched"; text: string; anchor: string }
+  | { type: "external-input-mismatched"; anchor?: string }
   | { type: "prediction-timer-elapsed" }
   | {
       type: "prediction-succeeded"
@@ -126,10 +129,12 @@ export function reduceCompletion(
         ],
       }
     }
-    case "external-input": {
+    case "external-input-mismatched": {
+      const anchor = event.anchor ?? state.anchor
       const next = {
         ...state,
         phase: "waiting" as const,
+        anchor,
         revision: state.revision + 1,
         committedText: "",
         trie: undefined,
@@ -141,8 +146,42 @@ export function reduceCompletion(
         effects: [
           { type: "cancel-prediction" },
           { type: "close-popup" },
-          ...(state.anchor && !state.composing
+          ...(anchor && !state.composing
             ? ([{ type: "schedule-prediction", delayMs: 1_000 }] as CompletionEffect[])
+            : []),
+        ],
+      }
+    }
+    case "external-input-matched": {
+      const consumed = state.trie ? consumeText(state.trie, event.text) : { matched: false as const }
+      if (!consumed.matched)
+        return reduceCompletion(state, {
+          type: "external-input-mismatched",
+          anchor: event.anchor,
+        })
+      const next = {
+        ...state,
+        anchor: event.anchor,
+        revision: state.revision + 1,
+        committedText: state.committedText + event.text,
+        trie: consumed.root,
+        highlightedEdgeId: undefined,
+        pendingSelection: undefined,
+      }
+      const shown = render(next, consumed.root)
+      return {
+        state: shown.state,
+        effects: [
+          { type: "cancel-prediction" },
+          ...shown.effects,
+          ...(needsExpansion(consumed.root)
+            ? ([
+                {
+                  type: "request-prediction",
+                  anchor: event.anchor,
+                  revision: next.revision,
+                },
+              ] as CompletionEffect[])
             : []),
         ],
       }
@@ -179,14 +218,17 @@ export function reduceCompletion(
     }
     case "composition-started":
       return {
-        state: { ...close(state), composing: true, revision: state.revision + 1 },
+        state: { ...state, phase: "idle", composing: true, revision: state.revision + 1 },
         effects: [{ type: "cancel-prediction" }, { type: "close-popup" }],
       }
-    case "composition-ended":
+    case "composition-ended": {
+      const next = { ...state, composing: false }
+      if (state.trie) return render(next, state.trie)
       return {
-        state: { ...state, phase: "waiting", composing: false },
+        state: { ...next, phase: "waiting" },
         effects: state.anchor ? [{ type: "schedule-prediction", delayMs: 1_000 }] : [],
       }
+    }
     case "digit-pressed": {
       const edge = state.trie ? listCompressedEdges(state.trie)[event.digit - 1] : undefined
       return edge ? choose(state, edge.id) : { state, effects: [] }

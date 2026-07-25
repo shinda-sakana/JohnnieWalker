@@ -25,11 +25,13 @@ function harness() {
     listeners.get(type)?.forEach(listener => listener(event))
   const editorListeners = new Set<(change: EditorChange) => void>()
   let fingerprint = "anchor:1"
+  let context = { before: "项目进入验证阶段", after: "", blocks: ["当前段落"] }
   let inserted = ""
   const adapter: EditorAdapter = {
     id: "test-editor",
     detect: target => target === activeTarget,
-    readContext: () => ({ before: "项目进入验证阶段", after: "", blocks: ["当前段落"] }),
+    isSelectionCollapsed: () => true,
+    readContext: () => context,
     getCaretRect: () => ({ left: 10, top: 100, right: 12, bottom: 120 }) as DOMRect,
     fingerprint: () => fingerprint,
     insertText: text => {
@@ -88,6 +90,9 @@ function harness() {
     timers,
     setFingerprint(value: string) {
       fingerprint = value
+    },
+    setContext(value: typeof context) {
+      context = value
     },
   }
 }
@@ -177,6 +182,7 @@ describe("completion controller", () => {
         return true
       },
       binding: () => bound,
+      isSelectionCollapsed: () => true,
       readContext: () => ({ before: "", after: "", blocks: [] }),
       getCaretRect: () => undefined,
       fingerprint: () => (bound === first ? "first" : "second"),
@@ -212,5 +218,103 @@ describe("completion controller", () => {
     global.get("focusin")?.({ type: "focusin" })
     expect(listeners.get(first)?.size).toBe(0)
     expect(listeners.get(second)?.size).toBe(1)
+  })
+
+  it("consumes matching typing without requesting until the matched path ends", async () => {
+    const test = harness()
+    test.controller.start()
+    test.timers.at(-1)?.callback()
+    await vi.waitFor(() => expect(test.popup.show).toHaveBeenCalled())
+
+    test.editorListeners.forEach(listener =>
+      listener({ type: "before-input", inputType: "insertText", data: "项", isComposing: false }),
+    )
+    test.setContext({ before: "项目进入验证阶段项", after: "", blocks: ["当前段落"] })
+    test.setFingerprint("anchor:typed-item")
+    test.emit("selectionchange")
+    test.editorListeners.forEach(listener =>
+      listener({ type: "input", inputType: "insertText", data: "项", isComposing: false }),
+    )
+
+    expect(test.complete).toHaveBeenCalledTimes(1)
+    expect(test.popup.show.mock.calls.at(-1)?.[0][0].text).toContain("目")
+
+    const full = candidates[0]
+    test.editorListeners.forEach(listener =>
+      listener({ type: "before-input", inputType: "insertText", data: full.slice(1), isComposing: false }),
+    )
+    test.setContext({ before: `项目进入验证阶段项${full.slice(1)}`, after: "", blocks: ["当前段落"] })
+    test.setFingerprint("anchor:typed-leaf")
+    test.editorListeners.forEach(listener =>
+      listener({ type: "input", inputType: "insertText", data: full.slice(1), isComposing: false }),
+    )
+    await vi.waitFor(() => expect(test.complete).toHaveBeenCalledTimes(2))
+  })
+
+  it("treats typing over a non-collapsed selection as a mismatch", async () => {
+    const test = harness()
+    test.adapter.isSelectionCollapsed = () => false
+    test.controller.start()
+    test.timers.at(-1)?.callback()
+    await vi.waitFor(() => expect(test.popup.show).toHaveBeenCalled())
+    test.editorListeners.forEach(listener =>
+      listener({ type: "before-input", inputType: "insertText", data: "项", isComposing: false }),
+    )
+    test.setContext({ before: "项目进入验证阶段项", after: "", blocks: ["当前段落"] })
+    test.setFingerprint("anchor:replacement")
+    test.editorListeners.forEach(listener =>
+      listener({ type: "input", inputType: "insertText", data: "项", isComposing: false }),
+    )
+    expect(test.timers.at(-1)?.delay).toBe(1_000)
+    expect(test.popup.close).toHaveBeenCalled()
+  })
+
+  it("does not let a canceled beforeinput block later caret movement", () => {
+    const test = harness()
+    test.controller.start()
+    test.editorListeners.forEach(listener =>
+      listener({
+        type: "before-input",
+        inputType: "insertText",
+        data: "项",
+        isComposing: false,
+        defaultPrevented: true,
+      }),
+    )
+    test.setFingerprint("anchor:after-cancel")
+    test.emit("selectionchange")
+
+    expect(test.timers.at(-1)?.delay).toBe(1_000)
+    expect(test.timers).toHaveLength(2)
+  })
+
+  it("restarts the idle timer for mismatching input and consumes finalized IME once", async () => {
+    const mismatch = harness()
+    mismatch.controller.start()
+    mismatch.timers.at(-1)?.callback()
+    await vi.waitFor(() => expect(mismatch.popup.show).toHaveBeenCalled())
+    mismatch.editorListeners.forEach(listener =>
+      listener({ type: "before-input", inputType: "insertText", data: "错", isComposing: false }),
+    )
+    mismatch.setContext({ before: "项目进入验证阶段错", after: "", blocks: ["当前段落"] })
+    mismatch.setFingerprint("anchor:mismatch")
+    mismatch.editorListeners.forEach(listener =>
+      listener({ type: "input", inputType: "insertText", data: "错", isComposing: false }),
+    )
+    expect(mismatch.timers.at(-1)?.delay).toBe(1_000)
+    expect(mismatch.complete).toHaveBeenCalledTimes(1)
+
+    const ime = harness()
+    ime.controller.start()
+    ime.timers.at(-1)?.callback()
+    await vi.waitFor(() => expect(ime.popup.show).toHaveBeenCalled())
+    ime.editorListeners.forEach(listener => listener({ type: "composition-start" }))
+    ime.setContext({ before: "项目进入验证阶段项", after: "", blocks: ["当前段落"] })
+    ime.setFingerprint("anchor:ime")
+    ime.editorListeners.forEach(listener =>
+      listener({ type: "input", inputType: "insertCompositionText", data: "项", isComposing: true }),
+    )
+    ime.editorListeners.forEach(listener => listener({ type: "composition-end" }))
+    expect(ime.complete).toHaveBeenCalledTimes(1)
   })
 })
