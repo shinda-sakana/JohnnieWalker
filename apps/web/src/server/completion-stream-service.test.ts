@@ -202,7 +202,7 @@ describe("completion stream service", () => {
     })
   })
 
-  it("isolates malformed, empty, pathological, and duplicate terminal branches", async () => {
+  it("isolates an invalid accepted branch without suppressing the next valid branch", async () => {
     const seed = "seed"
     const pathological = `seed ${"x".repeat(996)}`
     const model = {
@@ -212,8 +212,8 @@ describe("completion stream service", () => {
       streamExpansion: vi.fn(async function* () {
         yield [
           '{"text":"seed"}',
-          "not-json",
           '{"text":"seed distinct"}',
+          "not-json",
           '{"text":"seed distinct"}',
           '{"text":""}',
           JSON.stringify({ text: pathological }),
@@ -230,7 +230,7 @@ describe("completion stream service", () => {
         envelope => envelope.phase === "branch-expand" && envelope.event.type === "terminal",
       ),
     ).toEqual([
-      expect.objectContaining({ event: expect.objectContaining({ candidateId: "branch-3" }) }),
+      expect.objectContaining({ event: expect.objectContaining({ candidateId: "branch-2" }) }),
     ])
     expect(
       events
@@ -239,7 +239,7 @@ describe("completion stream service", () => {
             envelope.phase === "branch-expand" && envelope.event.type === "candidate-error",
         )
         .map(envelope => envelope.event.candidateId),
-    ).toEqual(["branch-1", "branch-2", "branch-4", "branch-5", "branch-6"])
+    ).toEqual(["branch-1"])
     expect(events.at(-1)).toMatchObject({
       phase: "branch-expand",
       event: { type: "phase-complete", terminalCount: 2 },
@@ -413,13 +413,13 @@ describe("completion stream service", () => {
     )
   })
 
-  it("assigns only branch-1 through branch-9 from parser candidate indexes", async () => {
+  it("emits only the first two expansion candidates", async () => {
     const model = {
       streamSeed: vi.fn(async function* () {
         yield "seed"
       }),
       streamExpansion: vi.fn(async function* () {
-        yield Array.from({ length: 10 }, (_, index) =>
+        yield Array.from({ length: 3 }, (_, index) =>
           JSON.stringify({ text: `candidate ${index + 1}` }),
         ).join("\n") + "\n"
       }),
@@ -432,9 +432,42 @@ describe("completion stream service", () => {
     const terminalIds = events
       .filter(envelope => envelope.phase === "branch-expand" && envelope.event.type === "terminal")
       .map(envelope => envelope.event.candidateId)
-    expect(terminalIds).toEqual(Array.from({ length: 9 }, (_, index) => `branch-${index + 1}`))
+    expect(terminalIds).toEqual(["branch-1", "branch-2"])
+    expect(
+      events.filter(
+        envelope =>
+          envelope.phase === "branch-expand" &&
+          "candidateId" in envelope.event &&
+          envelope.event.candidateId === "branch-3",
+      ),
+    ).toEqual([])
     expect(events.at(-1)).toMatchObject({
-      event: { type: "phase-complete", terminalCount: 10 },
+      event: { type: "phase-complete", terminalCount: 3 },
+    })
+  })
+
+  it("completes normally when the provider returns only one expansion candidate", async () => {
+    const model = {
+      streamSeed: vi.fn(async function* () {
+        yield "seed"
+      }),
+      streamExpansion: vi.fn(async function* () {
+        yield '{"text":"only branch"}\n'
+      }),
+    }
+    const service = createCompletionStreamService({ model })
+    const events: any[] = []
+
+    for await (const envelope of service.open(input)) events.push(envelope)
+
+    expect(model.streamExpansion).toHaveBeenCalledTimes(1)
+    expect(
+      events
+        .filter(envelope => envelope.phase === "branch-expand" && envelope.event.type === "terminal")
+        .map(envelope => envelope.event.candidateId),
+    ).toEqual(["branch-1"])
+    expect(events.at(-1)).toMatchObject({
+      event: { type: "phase-complete", terminalCount: 2 },
     })
   })
 

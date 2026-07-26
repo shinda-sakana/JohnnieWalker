@@ -10,6 +10,8 @@ import { normalizeSeedStream } from "./completion-stream"
 import { parseExpansionJsonl } from "./completion-expansion-stream"
 import type { DistillDatabase } from "@browser-distill/db"
 
+const maxExpansionBranches = 2
+
 type ExpansionTools = {
   getPageOutline(): string[][]
   readPageNode(input: { id: string }): unknown
@@ -101,7 +103,7 @@ export function createCompletionStreamService(deps: {
             const seedPoints = Array.from(seed)
             for await (const parsedEvent of parsed) {
               if (signal?.aborted) return
-              if (parsedEvent.candidateIndex >= 9) continue
+              if (parsedEvent.candidateIndex >= maxExpansionBranches) continue
               const candidateId = `branch-${parsedEvent.candidateIndex + 1}`
               const branch = branches.get(parsedEvent.candidateIndex) ?? {
                 emittedText: "",
