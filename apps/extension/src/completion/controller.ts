@@ -198,12 +198,26 @@ export function createCompletionController(deps: {
               trieRevision: effect.revision,
               documentContext,
             }
+            debug("request", "context-prepared", {
+              treeId: documentContext.treeId,
+              treeVersion: documentContext.treeVersion,
+              activeNodeId: documentContext.activeNodeId,
+              initialNodeCount: documentContext.initialDisclosure.nodes.length,
+              ancestorCount: documentContext.caretDisclosure.ancestors.length,
+              siblingCount: documentContext.caretDisclosure.precedingSiblings.length + documentContext.caretDisclosure.followingSiblings.length,
+              semanticDigest: documentContext.semanticSignature.digest,
+              elapsedMs: performance.now() - requestStartedAt,
+            })
             await deps.stream!(
               streamInput,
               {
                 onEvent: envelope => {
                   if (current.signal.aborted || envelope.anchorFingerprint !== effect.anchor) return
                   if (envelope.event.type === "preparation-status") {
+                    debug("latency", "preparation-stage", {
+                      stage: envelope.event.stage,
+                      elapsedMs: performance.now() - requestStartedAt,
+                    })
                     dispatch({ type: "preparation-stage", stage: envelope.event.stage })
                     return
                   }

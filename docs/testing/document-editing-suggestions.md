@@ -29,6 +29,12 @@ For every editor:
 10. Confirm the chosen branch survives, sibling branches disappear, and a new request expands the tree.
 11. Paste text, make an external edit, blur the editor, and move the caret; each must invalidate stale work.
 12. Confirm password, payment, and `data-sensitive="true"` regions never activate completion.
+13. Confirm loading progresses through `正在分析文档结构` → `正在匹配相关知识` → `正在为你生成推荐输入`.
+14. Confirm the initial capture contains three DOM levels and caret movement expands/patches the same tree ID rather than creating another tree.
+15. Confirm no candidate event appears before tree flush, retrieval-term generation, grep, and complete matched-Skill loading finish.
+16. Confirm the final list contains seed, branch 1, and branch 2 in output order; incomplete streaming rows are gray and cannot be selected.
+17. Confirm distillation exports the current tab tree/version and reflects edits made after page load.
+18. Confirm diagnostics contain only IDs, counts, hashes, stages, and latency—never form values or full Skill bodies.
 
 ## Editor results
 

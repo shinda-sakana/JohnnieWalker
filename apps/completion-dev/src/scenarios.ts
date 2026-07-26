@@ -42,4 +42,11 @@ export const SCENARIOS: EditorScenario[] = [
   make("keyboard", "键盘选择", "验证数字、方向键、回车和退出"),
   make("delayed-cancel", "延迟取消", "延长响应时间后移动光标，验证旧请求被取消"),
   make("failure", "失败退避", "强制请求失败并观察退避重试"),
+  make("delayed-tree", "延迟结构准备", "延迟树补丁刷新，验证补全模型不会提前启动"),
+  make("delayed-terms", "延迟检索词", "延迟核心检索词生成，验证知识准备门禁"),
+  make("zero-knowledge", "无知识命中", "没有知识库命中时仍以结构上下文生成三条候选"),
+  make("full-knowledge", "完整知识命中", "验证最多三项知识 Skill 的完整文件披露"),
+  make("stale-preparation", "准备期间移光标", "上下文准备期间移动光标，旧请求不得产生候选"),
+  make("failed-branch", "单分支失败", "一个分支失败时保留快速结果和另一个分支"),
+  make("cross-frame", "跨 Frame 编辑器", "验证 iframe 编辑器仍复用标签页唯一文档树"),
 ].map(validateScenario)

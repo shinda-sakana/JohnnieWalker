@@ -33,7 +33,11 @@ export function createPlaygroundCompletionStream(
       pageContextVersion: input.pageContextVersion,
       trieRevision: input.trieRevision,
     }
-    for (const [index, text] of config.candidates.entries()) {
+    handlers.onEvent({ ...scope, phase: "fast-seed", event: { type: "preparation-status", stage: "document-structure" } })
+    handlers.onEvent({ ...scope, phase: "fast-seed", event: { type: "preparation-status", stage: "knowledge-match" } })
+    handlers.onEvent({ ...scope, phase: "fast-seed", event: { type: "preparation-status", stage: "completion-generation" } })
+    const visibleCandidates = config.candidates.slice(0, 3)
+    for (const [index, text] of visibleCandidates.entries()) {
       const candidateId = `fixture-${index + 1}`
       const phase = index === 0 ? "fast-seed" as const : "branch-expand" as const
       handlers.onEvent({ ...scope, phase, event: { type: "candidate-start", candidateId, baseRevision: input.trieRevision } })
@@ -41,7 +45,7 @@ export function createPlaygroundCompletionStream(
       handlers.onEvent({ ...scope, phase, event: { type: "terminal", candidateId, sequence: 2 } })
       if (index === 0) handlers.onEvent({ ...scope, phase, event: { type: "phase-complete", terminalCount: 1 } })
     }
-    handlers.onEvent({ ...scope, phase: "branch-expand", event: { type: "phase-complete", terminalCount: config.candidates.length } })
-    sink("request", "success", { candidateCount: config.candidates.length, anchor: input.anchorFingerprint, revision: input.revision })
+    handlers.onEvent({ ...scope, phase: "branch-expand", event: { type: "phase-complete", terminalCount: visibleCandidates.length } })
+    sink("request", "success", { candidateCount: visibleCandidates.length, anchor: input.anchorFingerprint, revision: input.revision })
   }
 }
