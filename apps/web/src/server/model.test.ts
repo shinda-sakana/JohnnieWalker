@@ -100,6 +100,17 @@ describe("DeepSeek model gateway", () => {
     expect(generateText).toHaveBeenCalledWith(expect.objectContaining({ output: jsonOutput }))
   })
 
+  it("generates bounded completion grep terms without tools", async () => {
+    generateText.mockResolvedValue({ output: { terms: [" Project rollout ", "风险", "Project rollout", ""] } })
+    const abort = new AbortController()
+    await expect(createDeepSeekGateway("test-key").completionTerms!("structural prompt", abort.signal))
+      .resolves.toEqual(["Project rollout", "风险"])
+    expect(generateText).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: "structural prompt", abortSignal: abort.signal, output: jsonOutput,
+    }))
+    expect(generateText.mock.calls.at(-1)![0]).not.toHaveProperty("tools")
+  })
+
   it("generates a validated document completion batch", async () => {
     const candidates = ["甲", "乙", "丙", "丁", "戊"].map(
       suffix =>

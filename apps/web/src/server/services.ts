@@ -25,6 +25,7 @@ export interface ModelGateway {
   embeddingModel?: string
   embedMany?(values: string[]): Promise<number[][]>
   retrievalTerms?(text: string): Promise<string[]>
+  completionTerms?(prompt: string, signal?: AbortSignal): Promise<string[]>
   distill(prompt: string): Promise<DomainDistillResult>
   review(prompt: string): Promise<ReviewResult>
   reconcile?(prompt: string): Promise<CardReconciliationResult>

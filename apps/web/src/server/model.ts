@@ -91,6 +91,7 @@ export function createDeepSeekGateway(
 ): ModelGateway & {
   embedMany(values: string[]): Promise<number[][]>
   retrievalTerms(text: string): Promise<string[]>
+  completionTerms(prompt: string, signal?: AbortSignal): Promise<string[]>
   complete(
     prompt: string,
     toolbox: CompletionSkillToolbox,
@@ -171,6 +172,25 @@ export function createDeepSeekGateway(
           return normalized
         },
       )
+    },
+    async completionTerms(prompt, signal) {
+      requireKey()
+      const result = await generateText({
+        model,
+        output: Output.json(),
+        prompt,
+        abortSignal: signal,
+        maxRetries: 0,
+      })
+      const terms = result.output && typeof result.output === "object" && Array.isArray((result.output as any).terms)
+        ? (result.output as any).terms as unknown[]
+        : []
+      const values = [...new Set(terms
+        .filter((term): term is string => typeof term === "string")
+        .map(term => term.trim())
+        .filter(term => term.length > 0 && term.length <= 100))].slice(0, 6)
+      if (!values.length) throw new Error("Completion terms must not be empty")
+      return values
     },
     async complete(prompt, toolbox: CompletionSkillToolbox) {
       requireKey()
