@@ -15,6 +15,16 @@ type ExpansionTools = {
   readKnowledgeSkillFile(input: { skillId: string; path: string }): unknown
 }
 
+function buildShortSeedContinuationPrompt(prefix: string) {
+  return [
+    "Continue the partial completion below.",
+    "Output only the missing suffix. Do not repeat or rewrite the partial completion.",
+    "Make the combined completion 60 to 90 Unicode code points and end it naturally.",
+    "PARTIAL_COMPLETION:",
+    prefix,
+  ].join("\n")
+}
+
 export function createCompletionStreamService(deps: {
   model: {
     streamSeed(prompt: string, signal?: AbortSignal): AsyncIterable<string>
@@ -41,7 +51,12 @@ export function createCompletionStreamService(deps: {
       try {
         const prompt = buildFastSeedPrompt(input.fastContext, input.committedText)
         const chunks = deps.model.streamSeed(prompt, signal)
-        for await (const event of normalizeSeedStream(chunks, "seed", input.trieRevision)) {
+        for await (const event of normalizeSeedStream(
+          chunks,
+          "seed",
+          input.trieRevision,
+          prefix => deps.model.streamSeed(buildShortSeedContinuationPrompt(prefix), signal),
+        )) {
           if (event.type === "append") seed += event.text
           if (event.type === "terminal") terminalCount++
           yield { ...scope, event }
