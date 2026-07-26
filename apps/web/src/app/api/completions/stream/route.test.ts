@@ -11,7 +11,7 @@ const input = {
   pageTitle: "Release plan",
   before: "Next, ", after: "", blocks: [], committedText: "",
   anchorFingerprint: "anchor:1", revision: 2,
-  sessionId: "session-1", requestFamilyId: "family-1", pageContextVersion: 3, trieRevision: 4,
+  sessionId: "session-1", requestFamilyId: "family-1", diagnosticRequestId: "trace-1", pageContextVersion: 3, trieRevision: 4,
   documentContext: {
     treeId: "tree", treeVersion: 1, activeNodeId: "active",
     initialDisclosure: { treeId: "tree", version: 1, nodes: [] },

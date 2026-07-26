@@ -7,6 +7,7 @@ import {
   type PreparedKnowledgeSkill,
   type SemanticContextSignature,
 } from "@browser-distill/shared"
+import type { CompletionDiagnosticScope, CompletionDiagnosticSink } from "./completion-diagnostics"
 
 type SkillSource = Pick<DomainSkill, "id" | "name" | "summary" | "currentVersionId" | "currentVersion">
 
@@ -86,15 +87,21 @@ export function createCompletionContextService(options: {
   db: { listDomainSkills(): SkillSource[] }
   model: { completionTerms(prompt: string, signal?: AbortSignal): Promise<string[]> }
   cacheSize?: number
+  diagnostic?: CompletionDiagnosticSink
 }) {
   const cache: CacheEntry[] = []
   const cacheSize = Math.max(1, options.cacheSize ?? 32)
 
   return {
-    async prepare(input: CompletionDocumentContext, signal?: AbortSignal): Promise<PreparedCompletionContext> {
+    async prepare(input: CompletionDocumentContext, signal?: AbortSignal, scope?: CompletionDiagnosticScope): Promise<PreparedCompletionContext> {
       const document = completionDocumentContextSchema.parse(input)
       signal?.throwIfAborted()
       const skills = options.db.listDomainSkills()
+      const emit = (name: string, data: Record<string, unknown>) => {
+        if (!scope) return
+        try { options.diagnostic?.(scope, name, data) } catch {}
+      }
+      emit("knowledge-scan-start", { treeId: document.treeId, treeVersion: document.treeVersion, availableSkillCount: skills.length })
       const currentVersions = new Map(skills.map(skill => [skill.id, skill.currentVersionId]))
       const hitIndex = cache.findIndex(entry =>
         entry.treeId === document.treeId &&
@@ -103,11 +110,20 @@ export function createCompletionContextService(options: {
       if (hitIndex >= 0) {
         const [hit] = cache.splice(hitIndex, 1)
         cache.push(hit)
-        return { document, terms: hit.terms.slice(), knowledgeSkills: hit.knowledgeSkills.map(skill => ({ ...skill, files: { ...skill.files } })) }
+        const knowledgeSkills = hit.knowledgeSkills.map(skill => ({ ...skill, files: { ...skill.files } }))
+        emit("knowledge-cache-hit", { termCount: hit.terms.length, matchedSkills: knowledgeSkills.map(skill => ({ skillId: skill.skillId, versionId: skill.versionId })) })
+        emit("knowledge-scan-complete", { availableSkillCount: skills.length, matchedSkills: knowledgeSkills.map(skill => ({ skillId: skill.skillId, versionId: skill.versionId })) })
+        return { document, terms: hit.terms.slice(), knowledgeSkills }
       }
+      emit("knowledge-terms-start", {})
       const terms = await options.model.completionTerms(buildCompletionTermPrompt(document), signal)
+      emit("knowledge-terms-complete", { termCount: terms.length })
       signal?.throwIfAborted()
       const knowledgeSkills = grepKnowledgeSkills(skills, terms, 3)
+      emit("knowledge-scan-complete", {
+        availableSkillCount: skills.length,
+        matchedSkills: knowledgeSkills.map(skill => ({ skillId: skill.skillId, versionId: skill.versionId })),
+      })
       cache.push({ treeId: document.treeId, signature: document.semanticSignature, terms: terms.slice(), knowledgeSkills })
       if (cache.length > cacheSize) cache.shift()
       return { document, terms, knowledgeSkills }

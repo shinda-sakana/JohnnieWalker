@@ -12,6 +12,7 @@ import { createCardSnapshotProvider } from "./card-stream"
 import { createCompletionService } from "./completion-service"
 import { createCompletionStreamService } from "./completion-stream-service"
 import { createCompletionContextService } from "./completion-context-service"
+import { createCompletionDiagnosticSink } from "./completion-diagnostics"
 
 const globalRuntime = globalThis as typeof globalThis & {
   __browserDistill?: ReturnType<typeof makeRuntime>
@@ -25,6 +26,7 @@ function makeRuntime() {
   mkdirSync(dirname(path), { recursive: true })
   const db = createDatabase(path)
   const model = createDeepSeekGateway()
+  const completionDiagnostic = createCompletionDiagnosticSink()
   if (!model.reconcile) throw new Error("The configured model does not support card reconciliation")
   const embeddingModel = model.embeddingModel
   const cardEvents = (globalRuntime.__browserDistillCardEvents ??= createCardEventHub())
@@ -44,8 +46,8 @@ function makeRuntime() {
   }
   const services = createServices(db, model, { onSkillCommitted: notifySkillCommitted })
   const completions = createCompletionService({ db, model })
-  const completionContext = createCompletionContextService({ db, model })
-  const completionStreams = createCompletionStreamService({ model, context: completionContext })
+  const completionContext = createCompletionContextService({ db, model, diagnostic: completionDiagnostic })
+  const completionStreams = createCompletionStreamService({ model, context: completionContext, diagnostic: completionDiagnostic })
   const sessionEvents = createSessionEventHub()
   const documentSessions = createDocumentSessionService(db, {
     distill: page => services.distillPage(page),

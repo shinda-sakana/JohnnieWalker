@@ -261,6 +261,7 @@ export function createCompletionController(deps: {
               ...input,
               sessionId,
               requestFamilyId: crypto.randomUUID(),
+              diagnosticRequestId: activeTrace?.requestId ?? `${sessionId}:${effect.revision}`,
               pageContextVersion: documentContext.treeVersion,
               trieRevision: effect.revision,
               documentContext,

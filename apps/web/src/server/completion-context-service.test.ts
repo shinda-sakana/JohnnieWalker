@@ -70,12 +70,31 @@ describe("completion context preparation", () => {
   })
 
   it("continues preparation with no knowledge when completion terms are empty", async () => {
+    const diagnostic = vi.fn()
     const service = createCompletionContextService({
       db: { listDomainSkills: () => [skill("skill-a", "Project", "guide", { "SKILL.md": "project" })] } as never,
       model: { completionTerms: vi.fn(async () => []) },
+      diagnostic,
     })
-    await expect(service.prepare(documentContext(), undefined)).resolves.toMatchObject({
+    await expect(service.prepare(documentContext(), undefined, { diagnosticRequestId: "trace", sessionId: "session", requestFamilyId: "family" })).resolves.toMatchObject({
       terms: [], knowledgeSkills: [],
     })
+    expect(diagnostic.mock.calls.map(([, name]) => name)).toEqual([
+      "knowledge-scan-start", "knowledge-terms-start", "knowledge-terms-complete", "knowledge-scan-complete",
+    ])
+    expect(diagnostic).toHaveBeenLastCalledWith(expect.anything(), "knowledge-scan-complete", expect.objectContaining({ availableSkillCount: 1, matchedSkills: [] }))
+  })
+
+  it("reports matched Skill identities without their files or terms", async () => {
+    const diagnostic = vi.fn()
+    const service = createCompletionContextService({
+      db: { listDomainSkills: () => [skill("skill-a", "Project rollout", "guide", { "SKILL.md": "private project rollout" })] } as never,
+      model: { completionTerms: vi.fn(async () => ["project rollout"]) }, diagnostic,
+    })
+    await service.prepare(documentContext(), undefined, { diagnosticRequestId: "trace", sessionId: "session", requestFamilyId: "family" })
+    expect(diagnostic).toHaveBeenLastCalledWith(expect.anything(), "knowledge-scan-complete", expect.objectContaining({
+      matchedSkills: [{ skillId: "skill-a", versionId: "skill-a-v1" }],
+    }))
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toContain("private project rollout")
   })
 })

@@ -47,6 +47,9 @@ const adapters = [
 const treeClient = createLiveTreeClient({
   navigationKey: `${location.href}:${performance.timeOrigin}`,
   capture: async () => captureDocumentFromDom(document, 3),
+  diagnostic(name, data) {
+    debug?.("structure", name, data)
+  },
   waitForRender: () => new Promise(resolve => requestAnimationFrame(() => resolve())),
   onRefresh(event, data) {
     debug?.("request", `tree-refresh-${event}`, data)

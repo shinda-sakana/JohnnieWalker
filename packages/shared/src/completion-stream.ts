@@ -149,6 +149,7 @@ export const preparedKnowledgeSkillSchema = z.object({
 export const completionStreamRequestSchema = completionRequestSchema.extend({
   sessionId: id,
   requestFamilyId: id,
+  diagnosticRequestId: id,
   pageContextVersion: z.number().int().nonnegative(),
   trieRevision: z.number().int().nonnegative(),
   documentContext: completionDocumentContextSchema,

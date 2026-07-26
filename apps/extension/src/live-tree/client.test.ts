@@ -49,6 +49,23 @@ describe("live-tree content client", () => {
     expect(disconnect).toHaveBeenCalledOnce()
   })
 
+  it("reports initialization and mutation flush metadata without document content", async () => {
+    const diagnostics = vi.fn()
+    const state = { treeId: "tree", version: 1, rootId: "root", title: "Doc", url: "https://example.com", nodes: { root: { id: "root", childIds: [], domPath: [], tag: "body", attributes: {}, directText: "secret", aggregateText: "secret", stats: { childCount: 0, textChars: 6 } } } }
+    const client = createLiveTreeClient({
+      navigationKey: "nav",
+      capture: async () => ({ title: "Doc", url: "https://example.com", metadata: {}, root: { tag: "body", text: "secret" } }),
+      runtime: { sendMessage: async () => ({ ok: true, value: state }) },
+      observer: { start: vi.fn(), flush: async () => [{ type: "updateText", nodeId: "root", directText: "changed secret" }], disconnect: vi.fn() },
+      diagnostic: diagnostics,
+    })
+    await client.flush()
+    expect(diagnostics).toHaveBeenCalledWith("tree-initialize-start", expect.anything())
+    expect(diagnostics).toHaveBeenCalledWith("tree-initialize-complete", { treeId: "tree", treeVersion: 1, nodeCount: 1 })
+    expect(diagnostics).toHaveBeenCalledWith("tree-flush", { treeId: "tree", treeVersion: 1, patchCount: 1 })
+    expect(JSON.stringify(diagnostics.mock.calls)).not.toContain("secret")
+  })
+
   it("expands the same tree around a caret whose DOM path was below the initial depth", async () => {
     const shallow = { treeId: "tree", version: 1, rootId: "root", title: "Doc", url: "https://example.com", nodes: { root: { id: "root", childIds: [], domPath: [], tag: "body", attributes: {}, directText: "", aggregateText: "", stats: { childCount: 0, textChars: 0 } } } }
     const expanded = { ...shallow, version: 2, nodes: { ...shallow.nodes, leaf: { id: "leaf", parentId: "root", childIds: [], domPath: [0], tag: "p", attributes: {}, directText: "hello", aggregateText: "hello", stats: { childCount: 0, textChars: 5 } } } }

@@ -15,7 +15,7 @@ const documentContext = {
 const input = {
   pageUrl: "https://example.com/doc", pageTitle: "Doc", before: "hel", after: "lo", blocks: [],
   committedText: "", anchorFingerprint: "anchor", revision: 1,
-  sessionId: "session", requestFamilyId: "family", pageContextVersion: 2, trieRevision: 0,
+  sessionId: "session", requestFamilyId: "family", diagnosticRequestId: "trace", pageContextVersion: 2, trieRevision: 0,
   documentContext,
 }
 const prepared: PreparedCompletionContext = { document: documentContext, terms: [], knowledgeSkills: [] }
@@ -62,7 +62,8 @@ describe("prepared completion stream", () => {
         calls.push("branch-2"); yield "common two"
       })()),
     }
-    const service = createCompletionStreamService({ model, context: { prepare: async () => prepared } })
+    const diagnostic = vi.fn()
+    const service = createCompletionStreamService({ model, context: { prepare: async () => prepared }, diagnostic })
     const events: any[] = []
     for await (const event of service.open(input)) events.push(event)
 
@@ -72,6 +73,10 @@ describe("prepared completion stream", () => {
     expect(seedTerminal).toBeLessThan(firstBranch)
     expect(events.filter(item => item.event.type === "terminal").map(item => item.event.candidateId)).toEqual(["seed", "branch-1", "branch-2"])
     expect(events.at(-1)?.event).toEqual({ type: "phase-complete", terminalCount: 3 })
+    const names = diagnostic.mock.calls.map(([, name]) => name)
+    expect(names).toEqual(expect.arrayContaining(["stream-received", "document-validated", "generation-start", "generation-first-append", "candidate-terminal", "phase-complete", "stream-complete"]))
+    expect(diagnostic.mock.calls.every(([scope]) => scope.diagnosticRequestId === "trace")).toBe(true)
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toContain("common seed")
   })
 
   it("isolates one failed branch without retrying it", async () => {
@@ -88,5 +93,14 @@ describe("prepared completion stream", () => {
     expect(events).toContainEqual(expect.objectContaining({ event: { type: "candidate-error", candidateId: "branch-1", message: "branch failed" } }))
     expect(events).toContainEqual(expect.objectContaining({ event: expect.objectContaining({ type: "terminal", candidateId: "branch-2" }) }))
     expect(model.streamCandidate).toHaveBeenCalledTimes(3)
+  })
+
+  it("records an aborted request under the same diagnostic identity", async () => {
+    const diagnostic = vi.fn()
+    const abort = new AbortController()
+    abort.abort()
+    const service = createCompletionStreamService({ model: { streamCandidate: vi.fn() }, context: { prepare: async () => prepared }, diagnostic })
+    for await (const _event of service.open(input, abort.signal)) {}
+    expect(diagnostic).toHaveBeenCalledWith(expect.objectContaining({ diagnosticRequestId: "trace" }), "stream-aborted", expect.anything())
   })
 })

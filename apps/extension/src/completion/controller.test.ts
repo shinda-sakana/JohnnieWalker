@@ -203,6 +203,7 @@ describe("completion controller", () => {
       .filter(event => event.data.requestId)
     const requestIds = new Set(traced.map(event => event.data.requestId))
     expect(requestIds.size).toBe(1)
+    expect(stream.mock.calls[0]?.[0]).toMatchObject({ diagnosticRequestId: [...requestIds][0] })
     expect(traced.map(event => event.name)).toEqual(expect.arrayContaining([
       "request-created",
       "transport-start",

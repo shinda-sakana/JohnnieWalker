@@ -1,4 +1,4 @@
-export type CompletionDebugCategory = "dom" | "input" | "anchor" | "session" | "effect" | "request" | "popup" | "insertion" | "latency" | "error"
+export type CompletionDebugCategory = "dom" | "input" | "anchor" | "session" | "effect" | "request" | "popup" | "insertion" | "latency" | "structure" | "error"
 export type CompletionDebugSink = (category: CompletionDebugCategory, name: string, data: Record<string, unknown>) => void
 
 const marker = 'meta[name="browser-distill-completion-playground"][content="1"]'
@@ -8,7 +8,7 @@ export function isCompletionDebugPage(location: Pick<URL, "hostname" | "searchPa
     location.searchParams.get("completionDebug") === "1" && Boolean(document.querySelector(marker))
 }
 
-const sensitiveKey = /authorization|cookie|token|api[-_]?key|password|form[-_]?value|skill[-_]?content|files/i
+const sensitiveKey = /authorization|cookie|token|api[-_]?key|password|form[-_]?value|text|prompt|terms?|skill[-_]?content|files/i
 
 const clean = (value: unknown, key = "", depth = 0): unknown => {
   if (sensitiveKey.test(key)) return "[redacted]"
@@ -30,7 +30,7 @@ export function createDomDebugSink(target: DebugEventTarget): CompletionDebugSin
   }))
 }
 
-const realPageCategories = new Set<CompletionDebugCategory>(["request", "popup", "latency", "error"])
+const realPageCategories = new Set<CompletionDebugCategory>(["request", "popup", "latency", "structure", "error"])
 
 type PersistedDebugEntry = {
   timestamp: number

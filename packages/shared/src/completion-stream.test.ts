@@ -78,7 +78,7 @@ describe("completion stream protocol", () => {
     const request = {
       pageUrl: "https://example.com/doc", pageTitle: "Doc", before: "a", after: "b", blocks: [],
       committedText: "", anchorFingerprint: "anchor", revision: 1,
-      sessionId: "session", requestFamilyId: "family", pageContextVersion: 1, trieRevision: 0,
+      sessionId: "session", requestFamilyId: "family", diagnosticRequestId: "trace-1", pageContextVersion: 1, trieRevision: 0,
       documentContext: {
         treeId: "tree", treeVersion: 2, activeNodeId: "n-2",
         initialDisclosure: { treeId: "tree", version: 2, nodes: [] },
@@ -86,7 +86,7 @@ describe("completion stream protocol", () => {
         semanticSignature: { regionKey: "n-2", digest: "digest", tokens: ["hello"] }, recentEdits: [],
       },
     }
-    expect(completionStreamRequestSchema.parse(request).documentContext.treeId).toBe("tree")
+    expect(completionStreamRequestSchema.parse(request)).toMatchObject({ diagnosticRequestId: "trace-1", documentContext: { treeId: "tree" } })
     expect(() => completionStreamRequestSchema.parse({ ...request, documentContext: undefined, fastContext: {} })).toThrow()
     expect(preparedKnowledgeSkillSchema.parse({
       skillId: "s", versionId: "v", name: "Skill", summary: "Summary",

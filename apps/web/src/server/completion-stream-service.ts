@@ -9,6 +9,7 @@ import {
 } from "@browser-distill/shared"
 import { normalizeSeedStream } from "./completion-stream"
 import { mergeAsyncStreams } from "./concurrent-streams"
+import type { CompletionDiagnosticSink } from "./completion-diagnostics"
 
 type CandidateState = {
   text: string
@@ -27,11 +28,25 @@ const commonPrefixLength = (left: string, right: string) => {
 
 export function createCompletionStreamService(deps: {
   model: { streamCandidate(prompt: string, signal?: AbortSignal): AsyncIterable<string> }
-  context: { prepare(input: CompletionStreamRequest["documentContext"], signal?: AbortSignal): Promise<PreparedCompletionContext> }
+  context: { prepare(input: CompletionStreamRequest["documentContext"], signal?: AbortSignal, scope?: { diagnosticRequestId: string; sessionId: string; requestFamilyId: string }): Promise<PreparedCompletionContext> }
+  diagnostic?: CompletionDiagnosticSink
 }) {
   return {
     async *open(raw: CompletionStreamRequest, signal?: AbortSignal): AsyncGenerator<CompletionStreamEnvelope> {
       const input = completionStreamRequestSchema.parse(raw)
+      const diagnosticScope = { diagnosticRequestId: input.diagnosticRequestId, sessionId: input.sessionId, requestFamilyId: input.requestFamilyId }
+      const startedAt = performance.now()
+      const emit = (name: string, data: Record<string, unknown> = {}) => {
+        try { deps.diagnostic?.(diagnosticScope, name, { elapsedMs: performance.now() - startedAt, ...data }) } catch {}
+      }
+      const stopIfAborted = (stage: string) => {
+        if (!signal?.aborted) return false
+        emit("stream-aborted", { stage })
+        return true
+      }
+      emit("stream-received", { treeId: input.documentContext.treeId, treeVersion: input.documentContext.treeVersion })
+      emit("document-validated", { initialNodeCount: input.documentContext.initialDisclosure.nodes.length, activeNodeId: input.documentContext.activeNodeId })
+      if (stopIfAborted("document-validated")) return
       const baseScope = {
         sessionId: input.sessionId,
         requestFamilyId: input.requestFamilyId,
@@ -45,9 +60,10 @@ export function createCompletionStreamService(deps: {
 
       let prepared: PreparedCompletionContext
       try {
-        prepared = await deps.context.prepare(input.documentContext, signal)
+        prepared = await deps.context.prepare(input.documentContext, signal, diagnosticScope)
       } catch (error) {
-        if (signal?.aborted) return
+        if (stopIfAborted("knowledge-preparation")) return
+        emit("knowledge-preparation-failure", { message: error instanceof Error ? error.message : String(error) })
         yield {
           ...seedScope,
           event: {
@@ -59,30 +75,44 @@ export function createCompletionStreamService(deps: {
         }
         return
       }
-      if (signal?.aborted) return
+      if (stopIfAborted("knowledge-prepared")) return
+      emit("knowledge-preparation-complete", { termCount: prepared.terms.length, matchedSkillCount: prepared.knowledgeSkills.length })
       yield { ...seedScope, event: { type: "preparation-status", stage: "completion-generation" } }
 
       let seed = ""
       let seedTerminal = false
       try {
+        emit("generation-start", { candidateId: "seed" })
         const prompt = buildPreparedCompletionPrompt(prepared, input.committedText, "seed")
         for await (const event of normalizeSeedStream(
           deps.model.streamCandidate(prompt, signal),
           "seed",
           input.trieRevision,
         )) {
-          if (signal?.aborted) return
-          if (event.type === "append") seed += event.text
-          if (event.type === "terminal") seedTerminal = true
+          if (stopIfAborted("seed-generation")) return
+          if (event.type === "append") {
+            if (!seed.length) emit("generation-first-append", { candidateId: "seed" })
+            seed += event.text
+          }
+          if (event.type === "terminal") {
+            seedTerminal = true
+            emit("candidate-terminal", { candidateId: "seed", codePointCount: Array.from(seed).length })
+          }
           yield { ...seedScope, event }
         }
       } catch (error) {
-        if (signal?.aborted) return
+        if (stopIfAborted("seed-generation")) return
+        emit("generation-failure", { candidateId: "seed", message: error instanceof Error ? error.message : String(error) })
         yield { ...seedScope, event: { type: "request-error", message: error instanceof Error ? error.message : String(error) } }
         return
       }
       yield { ...seedScope, event: { type: "phase-complete", terminalCount: seedTerminal ? 1 : 0 } }
-      if (!seedTerminal || signal?.aborted) return
+      emit("phase-complete", { phase: "fast-seed", terminalCount: seedTerminal ? 1 : 0 })
+      if (stopIfAborted("seed-complete")) return
+      if (!seedTerminal) {
+        emit("stream-incomplete", { stage: "seed-complete", terminalCount: 0 })
+        return
+      }
 
       const branchScope = { ...baseScope, phase: "branch-expand" as const }
       const sources = (["branch-1", "branch-2"] as const).map(id => ({
@@ -98,12 +128,13 @@ export function createCompletionStreamService(deps: {
       let branchTerminals = 0
 
       for await (const merged of mergeAsyncStreams(sources, signal)) {
-        if (signal?.aborted) return
+        if (stopIfAborted("branch-generation")) return
         const state = states.get(merged.streamId)!
         if (state.failed) continue
         if (merged.type === "error") {
           state.failed = true
           yield { ...branchScope, event: { type: "candidate-error", candidateId: merged.streamId, message: merged.value } }
+          emit("candidate-failure", { candidateId: merged.streamId, message: merged.value })
           continue
         }
         if (merged.type === "chunk") {
@@ -135,10 +166,14 @@ export function createCompletionStreamService(deps: {
         if (merged.type === "done" && state.forked) {
           branchTerminals++
           yield { ...branchScope, event: { type: "terminal", candidateId: merged.streamId, sequence: ++state.sequence } }
+          emit("candidate-terminal", { candidateId: merged.streamId, codePointCount: Array.from(state.text).length })
         }
       }
-      if (!signal?.aborted)
+      if (!signal?.aborted) {
         yield { ...branchScope, event: { type: "phase-complete", terminalCount: (seedTerminal ? 1 : 0) + branchTerminals } }
+        emit("phase-complete", { phase: "branch-expand", terminalCount: (seedTerminal ? 1 : 0) + branchTerminals })
+        emit("stream-complete", { terminalCount: (seedTerminal ? 1 : 0) + branchTerminals })
+      }
     },
   }
 }

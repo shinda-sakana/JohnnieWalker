@@ -22,14 +22,20 @@ export function createLiveTreeClient(options: {
   expandPath?: (domPath: number[], state: LiveTreeState) => Promise<LiveTreePatch[]>
   waitForRender?: () => Promise<void>
   onRefresh?: (event: "start" | "complete", data: Record<string, unknown>) => void
+  diagnostic?: (name: string, data: Record<string, unknown>) => void
 }) {
   let startPromise: Promise<LiveTreeState> | undefined
   let state: LiveTreeState | undefined
   let destroyed = false
   let observer: LiveMutationObserver | undefined = options.observer
+  const diagnostic = (name: string, data: Record<string, unknown>) => {
+    try { options.diagnostic?.(name, data) } catch {}
+  }
 
   const start = () => {
-    if (!startPromise) startPromise = options.capture()
+    if (!startPromise) {
+      diagnostic("tree-initialize-start", { navigationKey: options.navigationKey })
+      startPromise = options.capture()
       .then(capture => unwrap<LiveTreeState>(options.runtime.sendMessage({
         type: "live-tree-initialize",
         navigationKey: options.navigationKey,
@@ -40,8 +46,16 @@ export function createLiveTreeClient(options: {
         observer ??= options.createObserver?.(value)
         if (!observer) throw new Error("Live tree observer is unavailable")
         observer.start()
+        diagnostic("tree-initialize-complete", {
+          treeId: value.treeId, treeVersion: value.version, nodeCount: Object.keys(value.nodes).length,
+        })
         return value
       })
+      .catch(error => {
+        diagnostic("tree-initialize-failure", { message: error instanceof Error ? error.message : String(error) })
+        throw error
+      })
+    }
     return startPromise
   }
 
@@ -53,6 +67,9 @@ export function createLiveTreeClient(options: {
       navigationKey: options.navigationKey,
       patches,
     }))
+    diagnostic("tree-flush", {
+      treeId: state!.treeId, treeVersion: state!.version, patchCount: patches.length,
+    })
     return state!
   }
 
@@ -86,6 +103,7 @@ export function createLiveTreeClient(options: {
       if (existing) return existing
 
       options.onRefresh?.("start", { treeVersion: current.version })
+      diagnostic("tree-refresh-start", { treeId: current.treeId, treeVersion: current.version })
       await (options.waitForRender?.() ?? new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
       const capture = await options.capture()
       current = await unwrap(options.runtime.sendMessage({
@@ -96,6 +114,7 @@ export function createLiveTreeClient(options: {
       observer = options.createObserver?.(current) ?? observer
       observer?.start()
       options.onRefresh?.("complete", { treeVersion: current.version, nodeCount: Object.keys(current.nodes).length })
+      diagnostic("tree-refresh-complete", { treeId: current.treeId, treeVersion: current.version, nodeCount: Object.keys(current.nodes).length })
       return locate()
     },
     async getInitialDisclosure() {
