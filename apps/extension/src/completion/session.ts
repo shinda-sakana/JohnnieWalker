@@ -8,6 +8,7 @@ import {
   type CompleteCandidate,
   type TrieNode,
 } from "./trie"
+import type { StreamingCandidate } from "./streaming-trie"
 
 export type CompletionState = {
   phase: "idle" | "waiting" | "requesting" | "showing" | "backoff"
@@ -18,6 +19,7 @@ export type CompletionState = {
   trie?: TrieNode
   highlightedEdgeId?: string
   failureCount: number
+  streamCandidates?: StreamingCandidate[]
   pendingSelection?: { root: TrieNode; text: string; edgeId: string }
 }
 
@@ -29,7 +31,7 @@ export type CompletionEffect =
   | { type: "insert-text"; text: string; edgeId: string }
   | {
       type: "render-popup"
-      candidates: CompleteCandidate[]
+      candidates: Array<CompleteCandidate & { selectable?: boolean; generating?: boolean }>
       highlightedEdgeId?: string
     }
   | { type: "close-popup" }
@@ -46,6 +48,7 @@ export type CompletionEvent =
       candidates: string[]
     }
   | { type: "prediction-failed" }
+  | { type: "stream-candidates-updated"; candidates: StreamingCandidate[] }
   | { type: "composition-started" }
   | { type: "composition-ended" }
   | { type: "digit-pressed"; digit: 1 | 2 | 3 }
@@ -78,7 +81,15 @@ const close = (state: CompletionState): CompletionState => ({
 function choose(state: CompletionState, edgeId: string) {
   if (!state.trie || state.phase !== "showing" || state.composing)
     return { state, effects: [] as CompletionEffect[] }
-  const selected = selectCandidate(state.trie, edgeId)
+  const streamed = state.streamCandidates?.find(candidate => candidate.id === edgeId)
+  if (streamed && !streamed.selectable) return { state, effects: [] as CompletionEffect[] }
+  const selected = streamed
+    ? (() => {
+        const consumed = consumeText(state.trie!, streamed.text)
+        if (!consumed.matched) throw new Error("Streamed completion candidate is missing from trie")
+        return { insertedText: streamed.text, root: consumed.root }
+      })()
+    : selectCandidate(state.trie, edgeId)
   return {
     state: {
       ...state,
@@ -92,6 +103,36 @@ function choose(state: CompletionState, edgeId: string) {
         edgeId,
       } satisfies CompletionEffect,
     ],
+  }
+}
+
+function renderStream(state: CompletionState, candidates: StreamingCandidate[]) {
+  const selectable = candidates.filter(candidate => candidate.selectable)
+  const trie = selectable.length ? buildTrie(selectable.map(candidate => candidate.text)) : state.trie
+  const highlightedEdgeId = candidates.some(candidate => candidate.id === state.highlightedEdgeId)
+    ? state.highlightedEdgeId
+    : candidates.find(candidate => candidate.selectable)?.id ?? candidates[0]?.id
+  const endpoint = trie ?? buildTrie([])
+  return {
+    state: {
+      ...state,
+      phase: "showing" as const,
+      trie,
+      streamCandidates: candidates,
+      highlightedEdgeId,
+    },
+    effects: [{
+      type: "render-popup" as const,
+      candidates: candidates.map(candidate => ({
+        id: candidate.id,
+        text: candidate.text,
+        endpoint,
+        bestRank: candidate.sourceRank,
+        selectable: candidate.selectable,
+        generating: !candidate.terminal,
+      })),
+      highlightedEdgeId,
+    } satisfies CompletionEffect],
   }
 }
 
@@ -178,7 +219,6 @@ export function reduceCompletion(
       return {
         state: shown.state,
         effects: [
-          { type: "cancel-prediction" },
           ...shown.effects,
           ...(needsExpansion(consumed.root)
             ? ([
@@ -209,9 +249,11 @@ export function reduceCompletion(
       if (event.anchor !== state.anchor || event.revision !== state.revision)
         return { state, effects: [] }
       return render(
-        { ...state, failureCount: 0 },
+        { ...state, failureCount: 0, streamCandidates: undefined },
         state.trie ? mergeCandidates(state.trie, event.candidates) : buildTrie(event.candidates),
       )
+    case "stream-candidates-updated":
+      return renderStream(state, event.candidates)
     case "prediction-failed": {
       const failureCount = Math.min(state.failureCount + 1, 4)
       return {
@@ -236,6 +278,10 @@ export function reduceCompletion(
       }
     }
     case "digit-pressed": {
+      if (state.streamCandidates) {
+        const candidate = state.streamCandidates[event.digit - 1]
+        return candidate ? choose(state, candidate.id) : { state, effects: [] }
+      }
       const candidate = state.trie
         ? listCompleteCandidates(state.trie)[event.digit - 1]
         : undefined
@@ -244,7 +290,7 @@ export function reduceCompletion(
     case "move-highlight": {
       if (!state.trie || state.phase !== "showing" || state.composing)
         return { state, effects: [] }
-      const candidates = listCompleteCandidates(state.trie)
+      const candidates = state.streamCandidates ?? listCompleteCandidates(state.trie)
       if (!candidates.length) return { state, effects: [] }
       const current = Math.max(
         0,
@@ -272,6 +318,7 @@ export function reduceCompletion(
           committedText,
           pendingSelection: undefined,
           highlightedEdgeId: undefined,
+          streamCandidates: undefined,
         },
         trie,
       )

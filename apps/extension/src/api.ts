@@ -6,6 +6,7 @@ import type {
   PageInput,
 } from "@browser-distill/shared"
 import { createCompletionMessageClient } from "./completion/message"
+import { createCompletionStreamClient } from "./completion/stream-port"
 
 const base = "http://127.0.0.1:3000/api"
 
@@ -54,6 +55,9 @@ export const api = {
     if (!response?.ok) throw new Error(response?.error ?? "补全请求失败")
     return response.value
   }),
+  streamCompletion: createCompletionStreamClient(name =>
+    chrome.runtime.connect({ name }),
+  ).start,
   distill: (page: PageInput) =>
     request<{ cards: KnowledgeCard[]; domain: string; domainSkillChanges: unknown[] }>("/distill", {
       method: "POST",

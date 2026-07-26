@@ -34,7 +34,8 @@ controller = createCompletionController({
   popup,
   complete: debugging && debug
     ? createPlaygroundCompletionProvider(() => readPlaygroundProviderConfig(document), debug, api.complete)
-    : api.complete,
+    : undefined,
+  stream: debugging ? undefined : api.streamCompletion,
   debug,
 })
 controller.start()

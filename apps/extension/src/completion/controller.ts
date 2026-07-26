@@ -1,6 +1,8 @@
 import type {
   CompletionRequest,
   CompletionResponse,
+  CompletionStreamEnvelope,
+  CompletionStreamRequest,
 } from "@browser-distill/shared"
 import type { EditorAdapter, EditorContext, InputEditorChange } from "./editor"
 import { derivePureInsertion } from "./input-delta"
@@ -13,6 +15,7 @@ import {
   type CompletionEvent,
 } from "./session"
 import { resolveEditorAdapter } from "./site-adapters"
+import { createStreamingTrieAssembler } from "./streaming-trie"
 
 export type ControllerEventSource = {
   addEventListener(type: string, listener: (event: any) => void): void
@@ -22,7 +25,12 @@ export type ControllerEventSource = {
 export function createCompletionController(deps: {
   adapters: EditorAdapter[]
   popup: CompletionPopup
-  complete(input: CompletionRequest, signal?: AbortSignal): Promise<CompletionResponse>
+  complete?(input: CompletionRequest, signal?: AbortSignal): Promise<CompletionResponse>
+  stream?(
+    input: CompletionStreamRequest,
+    handlers: { onEvent(event: CompletionStreamEnvelope): void; onError?(message: string): void },
+    signal?: AbortSignal,
+  ): Promise<void>
   eventSource?: ControllerEventSource
   getActiveTarget?: () => EventTarget | null
   pageUrl?: string
@@ -46,6 +54,8 @@ export function createCompletionController(deps: {
   let lastContext: EditorContext | undefined
   let pendingInput: { context: EditorContext; collapsed: boolean } | undefined
   let compositionBaseline: { context: EditorContext; collapsed: boolean } | undefined
+  const streamAssembler = createStreamingTrieAssembler()
+  const sessionId = crypto.randomUUID()
   const debug: CompletionDebugSink = deps.debug ?? (() => undefined)
 
   const cancelTimer = () => {
@@ -86,6 +96,53 @@ export function createCompletionController(deps: {
           revision: effect.revision,
         }
         debug("request", "controller-start", { anchor: effect.anchor, revision: effect.revision, adapter: adapter.id })
+        if (deps.stream) {
+          streamAssembler.reset()
+          const structure = adapter.readPageStructure?.()
+          const streamInput: CompletionStreamRequest = {
+            ...input,
+            sessionId,
+            requestFamilyId: crypto.randomUUID(),
+            pageContextVersion: 0,
+            trieRevision: effect.revision,
+            fastContext: {
+              pageTitle: structure?.pageTitle ?? input.pageTitle,
+              sectionPath:
+                structure?.nodes.find(node => node.id === structure.activeNodeId)?.path ?? [],
+              sectionSummary:
+                structure?.nodes.find(node => node.id === structure.activeNodeId)?.text.slice(0, 2_000) ??
+                input.blocks.join("\n").slice(0, 2_000),
+              caretBefore: structure?.caretBefore ?? input.before.slice(-4_000),
+              caretAfter: structure?.caretAfter ?? input.after.slice(0, 2_000),
+              recentEdits: [],
+            },
+          }
+          void deps
+            .stream(
+              streamInput,
+              {
+                onEvent: envelope => {
+                  if (current.signal.aborted || envelope.anchorFingerprint !== effect.anchor) return
+                  if (envelope.event.type === "request-error") {
+                    dispatch({ type: "prediction-failed" })
+                    return
+                  }
+                  streamAssembler.apply(envelope.event, effect.revision)
+                  dispatch({
+                    type: "stream-candidates-updated",
+                    candidates: streamAssembler.list(),
+                  })
+                },
+              },
+              current.signal,
+            )
+            .catch(error => {
+              if (!current.signal.aborted && (error as { name?: string }).name !== "AbortError")
+                dispatch({ type: "prediction-failed" })
+            })
+          break
+        }
+        if (!deps.complete) throw new Error("Completion provider is unavailable")
         void deps
           .complete(input, current.signal)
           .then(response => {
@@ -197,11 +254,14 @@ export function createCompletionController(deps: {
       ? derivePureInsertion(baseline.context, nextContext, change, baseline.collapsed)
       : undefined
     debug("input", inserted ? "external-input-matched" : "external-input-mismatched", { inputType: change.inputType, data: change.data, inserted, anchor, collapsed: baseline?.collapsed })
+    if (inserted) streamAssembler.pruneByConsumedText(inserted)
     dispatch(
       inserted
         ? { type: "external-input-matched", text: inserted, anchor }
         : { type: "external-input-mismatched", anchor },
     )
+    if (inserted && streamAssembler.list().length)
+      dispatch({ type: "stream-candidates-updated", candidates: streamAssembler.list() })
     lastContext = nextContext
   }
 

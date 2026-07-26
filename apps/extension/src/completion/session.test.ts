@@ -177,6 +177,23 @@ describe("completion session", () => {
       { type: "close-popup" },
     ])
   })
+
+  it("renders streamed previews but selects only terminal candidates", () => {
+    const anchored = reduceCompletion(initialCompletionState(), { type: "anchor-changed", anchor: "editor:1" }).state
+    const preview = reduceCompletion(anchored, {
+      type: "stream-candidates-updated",
+      candidates: [{ id: "c1", text: "draft", terminal: false, selectable: false, sourceRank: 0 }],
+    })
+    expect(preview.effects[0]).toMatchObject({ type: "render-popup", candidates: [expect.objectContaining({ id: "c1", selectable: false })] })
+    expect(reduceCompletion(preview.state, { type: "pointer-selected", edgeId: "c1" }).effects).toEqual([])
+
+    const text = "a".repeat(50)
+    const terminal = reduceCompletion(preview.state, {
+      type: "stream-candidates-updated",
+      candidates: [{ id: "c1", text, terminal: true, selectable: true, sourceRank: 0 }],
+    })
+    expect(reduceCompletion(terminal.state, { type: "pointer-selected", edgeId: "c1" }).effects[0]).toMatchObject({ type: "insert-text", text })
+  })
 })
 
 function showCandidates() {

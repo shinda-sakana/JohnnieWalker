@@ -98,6 +98,26 @@ function harness() {
 }
 
 describe("completion controller", () => {
+  it("streams seed previews after the idle delay and cancels on anchor movement", async () => {
+    const test = harness()
+    const stream = vi.fn(async (_input: unknown, handlers: { onEvent(event: any): void }, signal?: AbortSignal) => {
+      handlers.onEvent({ sessionId: "s", requestFamilyId: "f", anchorFingerprint: "anchor:1", pageContextVersion: 0, trieRevision: 1, phase: "fast-seed", event: { type: "candidate-start", candidateId: "c1", baseRevision: 1 } })
+      handlers.onEvent({ sessionId: "s", requestFamilyId: "f", anchorFingerprint: "anchor:1", pageContextVersion: 0, trieRevision: 1, phase: "fast-seed", event: { type: "append", candidateId: "c1", sequence: 1, text: "a".repeat(50) } })
+      handlers.onEvent({ sessionId: "s", requestFamilyId: "f", anchorFingerprint: "anchor:1", pageContextVersion: 0, trieRevision: 1, phase: "fast-seed", event: { type: "terminal", candidateId: "c1", sequence: 2 } })
+      await new Promise<void>(resolve => signal?.addEventListener("abort", () => resolve(), { once: true }))
+    })
+    const controller = createCompletionController({
+      adapters: [{ ...test.adapter, detect: () => true }], popup: test.popup, stream,
+      eventSource: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      getActiveTarget: () => ({} as EventTarget), pageUrl: "https://example.com", pageTitle: "Doc",
+      setTimer(callback) { callback(); return 1 }, clearTimer: vi.fn(),
+    })
+    controller.start()
+    await vi.waitFor(() => expect(test.popup.show).toHaveBeenCalled())
+    expect(test.popup.show.mock.calls.at(-1)?.[0][0]).toMatchObject({ text: "a".repeat(50), selectable: true })
+    controller.destroy()
+  })
+
   it("waits 1000ms before requesting and renders every returned branch", async () => {
     const test = harness()
     test.controller.start()
