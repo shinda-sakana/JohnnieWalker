@@ -5,6 +5,7 @@ type UploadOptions = {
   baseUrl?: string
   onProgress?: (progress: { uploaded: number; total: number }) => void
   distillRequirement?: string
+  selectedPreferenceSkillIds?: string[]
 }
 
 async function json<T>(response: Response): Promise<T> {
@@ -24,12 +25,14 @@ export async function uploadSnapshot(capture: CaptureDocument, options: UploadOp
   const base = options.baseUrl ?? "http://127.0.0.1:3000/api"
   const requirement = options.distillRequirement?.trim()
   if (requirement && requirement.length > 2_000) throw new Error("蒸馏要求不能超过 2000 个字符")
-  const document = requirement
-    ? {
-        ...capture,
-        metadata: { ...capture.metadata, userDistillRequirement: requirement },
-      }
-    : capture
+  const document = {
+    ...capture,
+    metadata: {
+      ...capture.metadata,
+      ...(requirement ? { userDistillRequirement: requirement } : {}),
+      selectedPreferenceSkillIds: options.selectedPreferenceSkillIds ?? [],
+    },
+  }
   const bytes = new TextEncoder().encode(JSON.stringify(document))
   const created = await json<{ snapshotId: string; chunkSize: number }>(
     await fetcher(`${base}/document-snapshots`, {

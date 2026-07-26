@@ -19,6 +19,12 @@ describe("document session orchestration", () => {
         children: [{ tag: "main", text: "Enough source evidence for distillation" }],
       },
     }
+    ;(capture.metadata as Record<string, unknown>).selectedPreferenceSkillIds = [
+      "skill-2",
+      "skill-1",
+      "skill-2",
+      42,
+    ]
     const bytes = Buffer.from(JSON.stringify(capture))
     const explore = vi.fn(async (snapshot, options) => {
       expect(options.distillRequirement).toBe("重点关注数据库迁移风险")
@@ -96,6 +102,7 @@ describe("document session orchestration", () => {
           family: expect.any(String),
           confidence: expect.any(Number),
         }),
+        selectedPreferenceSkillIds: ["skill-2", "skill-1"],
       }),
     )
     expect(sessions.getSessionDetail(started.sessionId)).toMatchObject({
@@ -103,6 +110,7 @@ describe("document session orchestration", () => {
         title: "Page",
         url: "https://example.com/page",
         domain: "example.com",
+        selectedPreferenceSkillIds: ["skill-2", "skill-1"],
         distillRequirement: "重点关注数据库迁移风险",
       },
       session: { status: "succeeded" },

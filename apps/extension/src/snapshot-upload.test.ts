@@ -31,11 +31,13 @@ describe("snapshot upload", () => {
       {
         fetcher: fetcher as typeof fetch,
         baseUrl: "http://local/api",
+        selectedPreferenceSkillIds: ["skill-2", "skill-1"],
         distillRequirement: "只关注安全边界",
       },
     )
     expect(result).toEqual({ snapshotId: "snapshot-1", sessionId: "session-1" })
     expect(chunkAttempts).toBeGreaterThan(1)
+    expect(uploadedDocument.metadata.selectedPreferenceSkillIds).toEqual(["skill-2", "skill-1"])
     expect(uploadedDocument.metadata.userDistillRequirement).toBe("只关注安全边界")
     expect(fetcher.mock.calls.some(([url]) => String(url).endsWith("/complete"))).toBe(true)
   })

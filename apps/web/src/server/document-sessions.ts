@@ -15,6 +15,19 @@ import {
 
 type DistillResult = { domain: string; domainSkillChanges: unknown[] }
 
+function selectedPreferenceSkillIds(value: unknown) {
+  if (!Array.isArray(value)) return []
+  return [
+    ...new Set(
+      value
+        .filter((id): id is string => typeof id === "string")
+        .map(id => id.trim())
+        .filter(id => id.length > 0 && id.length <= 200)
+        .slice(0, 50),
+    ),
+  ]
+}
+
 export type ExplorationNodeIndexItem = {
   id: string
   parentId?: string
@@ -62,6 +75,7 @@ export function createDocumentSessionService(
       content: string
       description?: string
       distillRequirement?: string
+      selectedPreferenceSkillIds?: string[]
       classification?: { kind: string; family: string; confidence: number }
     }) => Promise<DistillResult>
     schedule?: (work: () => void) => void
@@ -103,6 +117,9 @@ export function createDocumentSessionService(
       if (!stored) throw new Error("Document snapshot not found")
       const capture = captureDocumentSchema.parse(stored.document)
       const requirementValue = capture.metadata.userDistillRequirement
+      const preferenceSkillIds = selectedPreferenceSkillIds(
+        capture.metadata.selectedPreferenceSkillIds,
+      )
       const distillRequirement =
         typeof requirementValue === "string" && requirementValue.trim()
           ? requirementValue.trim()
@@ -147,6 +164,7 @@ export function createDocumentSessionService(
         description: `Snapshot classification: ${context.classification.kind}`,
         content,
         distillRequirement,
+        selectedPreferenceSkillIds: preferenceSkillIds,
         classification: {
           kind: context.classification.kind,
           family: context.classification.family,
@@ -200,11 +218,15 @@ export function createDocumentSessionService(
     const metadata = db.getDocumentSnapshotMetadata(session.snapshotId)
     const stored = db.getDocumentSnapshot(session.snapshotId)
     const requirementValue = stored?.document?.metadata?.userDistillRequirement
+    const preferenceSkillIds = selectedPreferenceSkillIds(
+      stored?.document?.metadata?.selectedPreferenceSkillIds,
+    )
     const snapshot = metadata
       ? {
           ...metadata,
           domain: new URL(metadata.url).hostname,
           distillRequirement: typeof requirementValue === "string" ? requirementValue : undefined,
+          selectedPreferenceSkillIds: preferenceSkillIds,
         }
       : undefined
     const base = {
