@@ -55,21 +55,17 @@ describe("completion stream service", () => {
     expect(events[0].event).toEqual({ type: "request-error", message: "provider unavailable" })
   })
 
-  it("continues a naturally short seed instead of removing its streamed preview", async () => {
+  it("accepts a naturally short seed without requesting a continuation", async () => {
     const initial = "a".repeat(44)
-    const suffix = "b".repeat(16)
     const model = {
-      streamSeed: vi.fn(async function* (prompt: string) {
-        yield prompt.includes("PARTIAL_COMPLETION") ? suffix : initial
-      }),
+      streamSeed: vi.fn(async function* () { yield initial }),
     }
     const service = createCompletionStreamService({ model })
     const events = []
 
     for await (const envelope of service.open(input)) events.push(envelope)
 
-    expect(model.streamSeed).toHaveBeenCalledTimes(2)
-    expect(model.streamSeed.mock.calls[1]?.[0]).toContain(`PARTIAL_COMPLETION:\n${initial}`)
+    expect(model.streamSeed).toHaveBeenCalledTimes(1)
     expect(events.filter(envelope => envelope.event.type === "candidate-error")).toHaveLength(0)
     expect(events.some(envelope => envelope.event.type === "terminal")).toBe(true)
     expect(events.at(-1)?.event).toEqual({ type: "phase-complete", terminalCount: 1 })
@@ -93,5 +89,20 @@ describe("completion stream service", () => {
     )
     expect(events.some(envelope => envelope.phase === "branch-expand" && envelope.event.type === "fork")).toBe(true)
     expect(events.at(-1)).toMatchObject({ phase: "branch-expand", event: { type: "phase-complete" } })
+  })
+
+  it("keeps short branch expansions as valid candidates", async () => {
+    const seed = "A concise seed"
+    const model = {
+      streamSeed: vi.fn(async function* () { yield seed }),
+      expand: vi.fn(async () => ["A short alternative"]),
+    }
+    const service = createCompletionStreamService({ model })
+    const events = []
+
+    for await (const envelope of service.open(input)) events.push(envelope)
+
+    expect(events.some(envelope => envelope.phase === "branch-expand" && envelope.event.type === "fork")).toBe(true)
+    expect(events.at(-1)).toMatchObject({ phase: "branch-expand", event: { type: "phase-complete", terminalCount: 2 } })
   })
 })

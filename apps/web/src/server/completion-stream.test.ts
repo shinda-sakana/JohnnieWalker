@@ -17,14 +17,20 @@ describe("completion seed stream normalizer", () => {
     expect(events.at(-1)).toEqual({ type: "terminal", candidateId: "c1", sequence: 3 })
   })
 
-  it("isolates short and control-character output instead of making it terminal", async () => {
+  it("accepts short output while isolating control-character output", async () => {
     const short = []
     for await (const event of normalizeSeedStream(chunks(["too short"]), "short", 1)) short.push(event)
-    expect(short.at(-1)).toMatchObject({ type: "candidate-error", candidateId: "short" })
+    expect(short.at(-1)).toEqual({ type: "terminal", candidateId: "short", sequence: 2 })
 
     const invalid = []
     for await (const event of normalizeSeedStream(chunks(["a".repeat(50) + "\u0001"]), "bad", 1)) invalid.push(event)
     expect(invalid.at(-1)).toMatchObject({ type: "candidate-error", candidateId: "bad" })
+  })
+
+  it("rejects an empty provider response", async () => {
+    const events = []
+    for await (const event of normalizeSeedStream(chunks([]), "empty", 1)) events.push(event)
+    expect(events.at(-1)).toMatchObject({ type: "candidate-error", candidateId: "empty" })
   })
 
   it("truncates provider overflow at one hundred Unicode code points", async () => {
