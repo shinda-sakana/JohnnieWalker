@@ -13,7 +13,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       let closed = false
       const send = (stored: { taskId: string; sequence: number; event: unknown }) => {
         if (closed) return
-        const envelope = writingTaskStreamEnvelopeSchema.parse(stored)
+        const envelope = writingTaskStreamEnvelopeSchema.parse({
+          taskId: stored.taskId,
+          sequence: stored.sequence,
+          event: stored.event,
+        })
         controller.enqueue(encoder.encode(`id: ${envelope.sequence}\ndata: ${JSON.stringify(envelope)}\n\n`))
       }
       const unsubscribe = runtime().writingTasks.events.subscribe(taskId, Number.isFinite(after) ? after : 0, send)

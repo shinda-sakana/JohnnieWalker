@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 const subscribe = vi.fn((_id, _after, listener) => {
-  listener({ taskId: "task-1", sequence: 2, event: { type: "draft-append", text: "正文" } })
+  listener({ taskId: "task-1", sequence: 2, event: { type: "draft-append", text: "正文" }, createdAt: 123 })
   return () => undefined
 })
 vi.mock("@/server/runtime", () => ({ runtime: () => ({ writingTasks: { events: { subscribe } } }) }))
