@@ -150,3 +150,35 @@ export type DistillationContext = {
   evidence: Array<{ nodeId: string; role?: string; content: string }>
   inaccessible: Array<{ nodeId: string; reason: string }>
 }
+
+export type LiveTreeNode = {
+  id: string
+  parentId?: string
+  childIds: string[]
+  domPath: number[]
+  tag: string
+  role?: string
+  attributes: Record<string, string>
+  boundary?: Boundary
+  directText: string
+  aggregateText: string
+  stats: { childCount: number; textChars: number }
+}
+
+export type LiveTreeState = {
+  treeId: string
+  version: number
+  title: string
+  url: string
+  rootId: string
+  nodes: Record<string, LiveTreeNode>
+}
+
+export type LiveTreePatch =
+  | { type: "insertNode"; parentId: string; index: number; node: CaptureNode }
+  | { type: "removeNode"; nodeId: string }
+  | { type: "moveNode"; nodeId: string; parentId: string; index: number }
+  | { type: "updateText"; nodeId: string; directText: string }
+  | { type: "updateAttributes"; nodeId: string; attributes: Record<string, string> }
+
+export type CaretLocator = { treeId: string; nodeId: string; offset: number }
