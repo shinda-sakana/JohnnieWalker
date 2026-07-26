@@ -13,3 +13,4 @@ coverage/
 .worktrees/
 .superpowers
 tmp
+.tmp/
