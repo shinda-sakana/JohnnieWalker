@@ -10,13 +10,16 @@ export type DomNodeLike = {
   contentDocument?: { documentElement?: DomNodeLike | null } | null
   src?: string
   value?: string
+  parentNode?: DomNodeLike | null
 }
 
 const excluded = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"])
 
 export function captureDomNode(
   node: DomNodeLike,
-  closedRootFor: (host: DomNodeLike) => DomNodeLike | undefined = () => undefined,
+  closedRootFor: ((host: DomNodeLike) => DomNodeLike | undefined) | undefined = () => undefined,
+  maximumDepth = Number.POSITIVE_INFINITY,
+  depth = 0,
 ): CaptureNode | undefined {
   if (node.nodeType === 3) {
     const text = node.nodeValue?.replace(/\s+/g, " ").trim()
@@ -38,7 +41,9 @@ export function captureDomNode(
     try {
       const documentElement = node.contentDocument?.documentElement
       if (documentElement) {
-        const content = captureDomNode(documentElement, closedRootFor)
+        const content = depth < maximumDepth
+          ? captureDomNode(documentElement, closedRootFor, maximumDepth, depth + 1)
+          : undefined
         return {
           tag,
           attributes,
@@ -55,12 +60,13 @@ export function captureDomNode(
       boundary: { kind: "frame", status: "cross-origin-unavailable", source: node.src },
     }
   }
-  const children = Array.from(node.childNodes ?? [])
-    .map(child => captureDomNode(child, closedRootFor))
+  const children = depth < maximumDepth ? Array.from(node.childNodes ?? [])
+    .map(child => captureDomNode(child, closedRootFor, maximumDepth, depth + 1))
     .filter((child): child is CaptureNode => Boolean(child))
-  const root = node.shadowRoot ?? closedRootFor(node)
-  if (root) {
-    const capturedRoot = captureDomNode(root, closedRootFor)
+    : []
+  const root = node.shadowRoot ?? closedRootFor?.(node)
+  if (root && depth < maximumDepth) {
+    const capturedRoot = captureDomNode(root, closedRootFor, maximumDepth, depth + 1)
     children.push({
       tag: "shadow-root",
       boundary: { kind: "shadow", mode: node.shadowRoot ? "open" : "closed-captured" },
@@ -68,6 +74,39 @@ export function captureDomNode(
     })
   }
   return { tag, attributes, children }
+}
+
+const canCapture = (node: DomNodeLike) => {
+  if (node.nodeType === 3) return Boolean(node.nodeValue?.replace(/\s+/g, " ").trim())
+  return node.nodeType === 1 && Boolean(node.tagName) && !excluded.has(node.tagName!.toUpperCase())
+}
+
+export function domPathForNode(node: DomNodeLike, root: DomNodeLike): number[] | undefined {
+  const path: number[] = []
+  let current: DomNodeLike | null | undefined = node
+  while (current && current !== root) {
+    const parent: DomNodeLike | null | undefined = current.parentNode
+    if (!parent) return undefined
+    const siblings = Array.from(parent.childNodes ?? ([] as DomNodeLike[])) as DomNodeLike[]
+    const capturedSiblings = siblings.filter(canCapture)
+    const index = capturedSiblings.indexOf(current)
+    if (index < 0) return undefined
+    path.unshift(index)
+    current = parent
+  }
+  return current === root ? path : undefined
+}
+
+export function captureDocumentFromDom(documentObject: Document, maximumDepth = 3): CaptureDocument {
+  const root = captureDomNode(documentObject.body, undefined, maximumDepth)
+  if (!root) throw new Error("This page has no capturable content")
+  return {
+    title: documentObject.title || "Document",
+    url: documentObject.location.href,
+    description: documentObject.querySelector<HTMLMetaElement>('meta[name="description"]')?.content,
+    metadata: {},
+    root,
+  }
 }
 
 export async function captureCurrentDocument(): Promise<CaptureDocument> {

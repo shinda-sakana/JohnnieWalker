@@ -23,13 +23,13 @@ export function createLiveTreeMessageHandler(registry: TabTreeRegistry) {
       case "live-tree-initialize":
         return registry.initialize({ tabId, frameId, navigationKey: message.navigationKey, capture: message.capture })
       case "live-tree-patch":
-        return registry.patch({ tabId, navigationKey: message.navigationKey, patches: message.patches })
+        return registry.patch({ tabId, frameId, navigationKey: message.navigationKey, patches: message.patches })
       case "live-tree-caret-context":
         return registry.caretContext(tabId, message.locator)
       case "live-tree-export":
         return registry.export(tabId)
       case "live-tree-release":
-        return registry.release(tabId)
+        return registry.detachFrame(tabId, frameId)
     }
   }
 }

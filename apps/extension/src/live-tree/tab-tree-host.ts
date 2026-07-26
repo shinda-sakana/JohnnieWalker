@@ -17,13 +17,13 @@ export type TreeSessionStorage = {
 
 type StoredTabTree = {
   navigationKey: string
-  frameIds: number[]
+  frameNavigationKeys: Record<string, string>
   state: LiveTreeState
 }
 
 type TabTreeEntry = {
   navigationKey: string
-  frameIds: Set<number>
+  frameNavigationKeys: Map<number, string>
   tree: LiveDocumentTree
 }
 
@@ -36,6 +36,7 @@ type InitializeInput = {
 
 type PatchInput = {
   tabId: number
+  frameId?: number
   navigationKey: string
   patches: LiveTreePatch[]
 }
@@ -46,7 +47,7 @@ function isStoredTabTree(value: unknown): value is StoredTabTree {
   if (!value || typeof value !== "object") return false
   const candidate = value as Partial<StoredTabTree>
   return typeof candidate.navigationKey === "string" &&
-    Array.isArray(candidate.frameIds) &&
+    Boolean(candidate.frameNavigationKeys && typeof candidate.frameNavigationKeys === "object") &&
     Boolean(candidate.state && typeof candidate.state === "object")
 }
 
@@ -76,7 +77,7 @@ export function createTabTreeRegistry({ storage }: { storage: TreeSessionStorage
     if (!isStoredTabTree(stored)) return undefined
     const restored: TabTreeEntry = {
       navigationKey: stored.navigationKey,
-      frameIds: new Set(stored.frameIds),
+      frameNavigationKeys: new Map(Object.entries(stored.frameNavigationKeys).map(([id, key]) => [Number(id), key])),
       tree: restoreLiveDocumentTree(stored.state),
     }
     entries.set(tabId, restored)
@@ -86,7 +87,7 @@ export function createTabTreeRegistry({ storage }: { storage: TreeSessionStorage
   const persist = async (tabId: number, entry: TabTreeEntry) => {
     const stored: StoredTabTree = {
       navigationKey: entry.navigationKey,
-      frameIds: [...entry.frameIds],
+      frameNavigationKeys: Object.fromEntries(entry.frameNavigationKeys),
       state: entry.tree.state(),
     }
     await storage.set(storageKey(tabId), stored)
@@ -99,13 +100,14 @@ export function createTabTreeRegistry({ storage }: { storage: TreeSessionStorage
         if (!entry || (input.frameId === 0 && entry.navigationKey !== input.navigationKey)) {
           entry = {
             navigationKey: input.navigationKey,
-            frameIds: new Set([input.frameId]),
+            frameNavigationKeys: new Map([[input.frameId, input.navigationKey]]),
             tree: createLiveDocumentTree(input.capture),
           }
           entries.set(input.tabId, entry)
         } else {
-          if (entry.navigationKey !== input.navigationKey) throw new Error("stale navigation")
-          entry.frameIds.add(input.frameId)
+          if (input.frameId === 0 && entry.navigationKey !== input.navigationKey)
+            throw new Error("stale navigation")
+          entry.frameNavigationKeys.set(input.frameId, input.navigationKey)
         }
         await persist(input.tabId, entry)
         return entry.tree.state()
@@ -115,7 +117,8 @@ export function createTabTreeRegistry({ storage }: { storage: TreeSessionStorage
       return serialize(input.tabId, async () => {
         const entry = await hydrate(input.tabId)
         if (!entry) throw new Error("live document tree is not initialized")
-        if (entry.navigationKey !== input.navigationKey) throw new Error("stale navigation")
+        const frameId = input.frameId ?? 0
+        if (entry.frameNavigationKeys.get(frameId) !== input.navigationKey) throw new Error("stale navigation")
         const state = entry.tree.applyPatches(input.patches)
         await persist(input.tabId, entry)
         return state
@@ -142,6 +145,14 @@ export function createTabTreeRegistry({ storage }: { storage: TreeSessionStorage
       return serialize(tabId, async () => {
         entries.delete(tabId)
         await storage.remove(storageKey(tabId))
+      })
+    },
+    detachFrame(tabId: number, frameId: number) {
+      return serialize(tabId, async () => {
+        const entry = await hydrate(tabId)
+        if (!entry) return
+        entry.frameNavigationKeys.delete(frameId)
+        await persist(tabId, entry)
       })
     },
     size: () => entries.size,

@@ -40,7 +40,7 @@ describe("live-tree background messages", () => {
     expect(context.caret).toEqual({ before: "hel", after: "lo" })
   })
 
-  it("releases the tab-owned tree", async () => {
+  it("detaches a frame without releasing the tab-owned tree", async () => {
     const registry = createTabTreeRegistry({ storage })
     const handle = createLiveTreeMessageHandler(registry)
     await handle({
@@ -53,6 +53,6 @@ describe("live-tree background messages", () => {
       },
     })
     await handle({ tabId: 2, frameId: 0, message: { type: "live-tree-release" } })
-    expect(await registry.export(2)).toBeUndefined()
+    expect(await registry.export(2)).toBeDefined()
   })
 })

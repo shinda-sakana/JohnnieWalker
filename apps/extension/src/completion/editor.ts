@@ -25,6 +25,7 @@ export interface EditorAdapter {
   isSelectionCollapsed?(): boolean
   readContext(): EditorContext | undefined
   readPageStructure?(): PageStructure | undefined
+  locateCaretNode?(): { domPath: number[]; offset: number } | undefined
   getCaretRect(): DOMRect | undefined
   fingerprint(): string | undefined
   insertText(text: string): InsertionResult

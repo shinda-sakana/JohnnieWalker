@@ -40,7 +40,7 @@ export function nearbyBlocks(text: string, caretOffset: number, limit = 5) {
 }
 
 export function createNativeControlAdapter(
-  options: { createInputEvent?: () => Event } = {},
+  options: { createInputEvent?: () => Event; domPathFor?: (node: unknown) => number[] | undefined } = {},
 ): EditorAdapter {
   let control: NativeControl | undefined
   let insertedText = ""
@@ -88,6 +88,11 @@ export function createNativeControlAdapter(
         caretAfter: control.value.slice(control.selectionEnd).slice(0, 2_000),
         nodes: [{ id, path: [pageTitle, "Editor"], text: control.value.slice(0, 8_000) }],
       }
+    },
+    locateCaretNode() {
+      if (!control) return
+      const domPath = options.domPathFor?.(control)
+      return domPath ? { domPath, offset: 0 } : undefined
     },
     getCaretRect() {
       return control?.getBoundingClientRect()
@@ -147,6 +152,7 @@ export function createNativeControlAdapter(
 export type ContentEditableOptions = {
   document?: Document
   rootSelectors?: string[]
+  domPathFor?: (node: Node) => number[] | undefined
 }
 
 export function createContentEditableAdapter(options: ContentEditableOptions = {}): EditorAdapter {
@@ -235,6 +241,16 @@ export function createContentEditableAdapter(options: ContentEditableOptions = {
         caretBefore: value?.before.slice(-4_000) ?? "",
         caretAfter: value?.after.slice(0, 2_000) ?? "",
       }
+    },
+    locateCaretNode() {
+      const range = selectionRange()
+      if (!range) return
+      const domPath = options.domPathFor?.(range.startContainer)
+      if (!domPath) return
+      const offset = range.startContainer.nodeType === Node.TEXT_NODE
+        ? Array.from(range.startContainer.nodeValue?.slice(0, range.startOffset) ?? "").length
+        : 0
+      return { domPath, offset }
     },
     getCaretRect() {
       const range = selectionRange()

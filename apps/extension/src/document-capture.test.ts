@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { captureDomNode, type DomNodeLike } from "./document-capture"
+import { captureDomNode, domPathForNode, type DomNodeLike } from "./document-capture"
 
 const text = (value: string): DomNodeLike => ({ nodeType: 3, nodeValue: value })
 const element = (
@@ -51,5 +51,24 @@ describe("DOM snapshot capture", () => {
       status: "cross-origin-unavailable",
       source: "https://player.example/video",
     })
+  })
+
+  it("limits initial structure depth and computes paths across ignored siblings", () => {
+    const leaf = text("deep")
+    const paragraph = element("P", [leaf])
+    const ignored = element("SCRIPT", [text("ignore")])
+    const section = element("SECTION", [ignored, paragraph])
+    const root = element("BODY", [section])
+    ;(section as any).parentNode = root
+    ;(ignored as any).parentNode = section
+    ;(paragraph as any).parentNode = section
+    ;(leaf as any).parentNode = paragraph
+
+    expect(captureDomNode(root, undefined, 1)).toEqual({
+      tag: "body",
+      attributes: {},
+      children: [{ tag: "section", attributes: {}, children: [] }],
+    })
+    expect(domPathForNode(paragraph, root)).toEqual([0, 0])
   })
 })

@@ -137,6 +137,13 @@ describe("native editor adapter", () => {
     expect(adapter.binding?.()).toBe(second)
   })
 
+  it("locates the native caret for the shared live tree", () => {
+    const target = input({ selectionStart: 3, selectionEnd: 3 })
+    const adapter = createNativeControlAdapter({ domPathFor: () => [2, 1] })
+    adapter.detect(target as never)
+    expect(adapter.locateCaretNode?.()).toEqual({ domPath: [2, 1], offset: 0 })
+  })
+
   it("exposes a stable page structure for the bound native editor", () => {
     const target = input({ value: "Introduction\nImplementation details\nRisks" })
     const adapter = createNativeControlAdapter()

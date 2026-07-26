@@ -22,7 +22,7 @@ describe("tab live-tree registry", () => {
   it("owns one tree per tab rather than one per frame", async () => {
     const registry = createTabTreeRegistry({ storage: memoryStorage() })
     const top = await registry.initialize({ tabId: 7, frameId: 0, navigationKey: "nav-1", capture: capture() })
-    const frame = await registry.initialize({ tabId: 7, frameId: 3, navigationKey: "nav-1", capture: capture() })
+    const frame = await registry.initialize({ tabId: 7, frameId: 3, navigationKey: "frame-nav", capture: capture() })
     const other = await registry.initialize({ tabId: 8, frameId: 0, navigationKey: "nav-2", capture: capture("https://other.test/") })
 
     expect(frame.treeId).toBe(top.treeId)
