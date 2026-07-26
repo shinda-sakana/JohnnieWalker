@@ -2354,3 +2354,18 @@ select {
   display: inline-grid;
   place-items: center;
 }
+.writing-history { display:grid; gap:18px; }
+.writing-history-filters { display:grid; grid-template-columns:minmax(0,1fr) 210px; gap:12px; }
+.writing-history-filters input,.writing-history-filters select { min-height:44px; padding:0 14px; color:inherit; background:var(--surface,#2d2823); border:1px solid var(--border,#4b423a); border-radius:10px; }
+.writing-history-list { display:grid; gap:14px; }
+.writing-history-card { display:grid; gap:12px; padding:20px; background:var(--surface,#2d2823); border:1px solid var(--border,#4b423a); border-radius:14px; }
+.writing-history-card header,.writing-history-card footer { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.writing-history-card h2,.writing-history-card p { margin:0; }
+.writing-history-card a { overflow:hidden; color:var(--accent,#c96f45); text-overflow:ellipsis; white-space:nowrap; }
+.writing-history-card pre { max-height:280px; margin:0; padding:14px; overflow:auto; color:inherit; background:rgba(0,0,0,.16); border-radius:10px; font:inherit; line-height:1.65; white-space:pre-wrap; }
+.writing-history-card footer { justify-content:flex-end; }
+.writing-history-card footer button { min-height:38px; padding:0 14px; }
+.history-status { padding:4px 9px; color:var(--muted,#b9ada1); border:1px solid currentColor; border-radius:999px; font-size:12px; }
+.history-status.completed { color:#7fa189; }.history-status.failed { color:#e08b7c; }
+.writing-history-empty { padding:48px; color:var(--muted,#b9ada1); text-align:center; border:1px dashed var(--border,#4b423a); border-radius:14px; }
+@media (max-width:700px){.writing-history-filters{grid-template-columns:1fr}}

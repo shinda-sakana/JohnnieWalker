@@ -31,7 +31,7 @@ export function DataReset() {
         <div>
           <h2>清除所有数据</h2>
           <p>
-            删除卡片、Skills、会话、反馈、版本、队列和文档快照；设置、API Key 与模型配置会保留。
+            删除卡片、Skills、会话、写作历史任务、反馈、版本、队列和文档快照；设置、API Key 与模型配置会保留。
           </p>
         </div>
       </header>

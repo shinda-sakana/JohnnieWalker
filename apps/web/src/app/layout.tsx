@@ -13,6 +13,7 @@ const navigation = [
   ["/cards", "知识卡片", "cards"],
   ["/knowledge-skills", "知识 Skills", "skill"],
   ["/read-sessions", "蒸馏会话", "session"],
+  ["/writing-tasks", "写作任务", "document"],
   ["/skills", "偏好 Skills", "preferences"],
   ["/settings", "设置", "settings"],
 ] as const satisfies ReadonlyArray<readonly [string, string, IconName]>
