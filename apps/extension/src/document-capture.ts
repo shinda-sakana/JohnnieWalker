@@ -76,7 +76,7 @@ export function captureDomNode(
   return { tag, attributes, children }
 }
 
-const canCapture = (node: DomNodeLike) => {
+export const isCapturableDomNode = (node: DomNodeLike) => {
   if (node.nodeType === 3) return Boolean(node.nodeValue?.replace(/\s+/g, " ").trim())
   return node.nodeType === 1 && Boolean(node.tagName) && !excluded.has(node.tagName!.toUpperCase())
 }
@@ -88,7 +88,7 @@ export function domPathForNode(node: DomNodeLike, root: DomNodeLike): number[] |
     const parent: DomNodeLike | null | undefined = current.parentNode
     if (!parent) return undefined
     const siblings = Array.from(parent.childNodes ?? ([] as DomNodeLike[])) as DomNodeLike[]
-    const capturedSiblings = siblings.filter(canCapture)
+    const capturedSiblings = siblings.filter(isCapturableDomNode)
     const index = capturedSiblings.indexOf(current)
     if (index < 0) return undefined
     path.unshift(index)

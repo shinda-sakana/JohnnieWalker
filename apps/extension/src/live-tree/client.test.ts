@@ -84,6 +84,24 @@ describe("live-tree content client", () => {
     expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "live-tree-patch" }))
   })
 
+  it("locates a caret after expanding a sparsely disclosed DOM child", async () => {
+    const shallow = { treeId: "tree", version: 1, rootId: "root", title: "Doc", url: "https://example.com", nodes: { root: { id: "root", childIds: [], domPath: [], tag: "body", attributes: {}, directText: "", aggregateText: "", stats: { childCount: 0, textChars: 0 } } } }
+    const expanded = { ...shallow, version: 2, nodes: { ...shallow.nodes, leaf: { id: "leaf", parentId: "root", domChildIndex: 669, childIds: [], domPath: [669], tag: "p", attributes: {}, directText: "hello", aggregateText: "hello", stats: { childCount: 0, textChars: 5 } } } }
+    const sendMessage = vi.fn(async (message: any) => message.type === "live-tree-initialize"
+      ? { ok: true, value: shallow }
+      : message.type === "live-tree-patch"
+        ? { ok: true, value: expanded }
+        : { ok: true, value: {} })
+    const client = createLiveTreeClient({
+      navigationKey: "nav", capture: async () => ({ title: "Doc", url: "https://example.com", metadata: {}, root: { tag: "body" } }),
+      runtime: { sendMessage }, observer: { start: vi.fn(), flush: async () => [], disconnect: vi.fn() },
+      expandPath: async path => path.join(".") === "669" ? [{ type: "insertNode", parentId: "root", index: 669, node: { tag: "p", text: "hello" } }] : [],
+    })
+
+    await expect(client.locateCaret({ locateCaretNode: () => ({ domPath: [669], offset: 5 }) } as any))
+      .resolves.toEqual({ treeId: "tree", nodeId: "leaf", offset: 5 })
+  })
+
   it("recaptures the same tree once after a React remount invalidates the caret path", async () => {
     const stale = { treeId: "tree", version: 1, rootId: "root", title: "Doc", url: "https://example.com", nodes: { root: { id: "root", childIds: [], domPath: [], tag: "body", attributes: {}, directText: "", aggregateText: "", stats: { childCount: 0, textChars: 0 } } } }
     const refreshed = { ...stale, version: 2, nodes: { ...stale.nodes, leaf: { id: "leaf", parentId: "root", childIds: [], domPath: [1], tag: "p", attributes: {}, directText: "late", aggregateText: "late", stats: { childCount: 0, textChars: 4 } } } }

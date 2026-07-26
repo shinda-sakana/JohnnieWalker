@@ -1,5 +1,9 @@
 import type { CaptureNode, LiveTreePatch } from "@browser-distill/document-reader"
-import { captureDomNode, type DomNodeLike } from "../document-capture"
+import {
+  captureDomNode,
+  isCapturableDomNode,
+  type DomNodeLike,
+} from "../document-capture"
 
 type MutationLike = {
   type: string
@@ -34,7 +38,7 @@ export function mutationRecordsToPatches(
         const nodeId = resolveNodeId(removed)
         if (nodeId) patches.push({ type: "removeNode", nodeId })
       }
-      const currentChildren = Array.from(record.target.childNodes ?? [])
+      const currentChildren = Array.from(record.target.childNodes ?? []).filter(isCapturableDomNode)
       for (const added of Array.from(record.addedNodes ?? [])) {
         const node = captureDomNode(added)
         if (!node) continue

@@ -40,4 +40,24 @@ describe("DOM mutation normalization", () => {
       { type: "insertNode", parentId: "parent", index: 0, node: { tag: "span", attributes: {}, children: [{ tag: "#text", text: "new" }] } },
     ])
   })
+
+  it("indexes inserted nodes among capturable siblings", () => {
+    const whitespace = { nodeType: 3, nodeValue: "   " }
+    const script = { nodeType: 1, tagName: "SCRIPT", childNodes: [] }
+    const preceding = { nodeType: 1, tagName: "P", childNodes: [] }
+    const added = { nodeType: 1, tagName: "SPAN", attributes: [], childNodes: [] }
+    const parent = {
+      nodeType: 1,
+      tagName: "DIV",
+      childNodes: [whitespace, script, preceding, added],
+    }
+
+    const patches = mutationRecordsToPatches([
+      { type: "childList", target: parent, addedNodes: [added] },
+    ] as never, node => node === parent ? "parent" : undefined)
+
+    expect(patches).toEqual([
+      { type: "insertNode", parentId: "parent", index: 1, node: { tag: "span", attributes: {}, children: [] } },
+    ])
+  })
 })
