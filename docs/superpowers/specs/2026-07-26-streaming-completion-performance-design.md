@@ -11,7 +11,7 @@ The first selectable candidate is the measurement endpoint. Incomplete streamed 
 One user prediction is a request family containing two independent model phases:
 
 1. `fast-seed` receives a small precomputed context, exposes no tools, and prioritizes one complete candidate.
-2. After the first candidate becomes terminal, `branch-expand` receives that candidate and the current trie summary, may call PageContext and Knowledge Skill tools, and generates another 4-9 candidates.
+2. After the first candidate becomes terminal, `branch-expand` receives that candidate and the current trie summary, may call PageContext and Knowledge Skill tools, and generates exactly two additional candidates.
 
 The phases share a client completion session and request-family identifier, so the UI presents one continuous prediction. Expansion failure never removes a valid seed candidate.
 
@@ -63,7 +63,7 @@ Expansion candidates may fork from an existing candidate:
 
 `candidateId` is stable and unique inside the request family. Sequence numbers must be contiguous per candidate. Duplicate events are idempotently ignored; future sequence numbers may be buffered within a strict bound and otherwise fail that candidate. `forkOffset` is measured in Unicode code points. A fork must reference a known parent prefix at a valid boundary.
 
-Append events immediately update the preview trie. A non-empty candidate becomes selectable only after a terminal event. The requested 50-100 Unicode-code-point length is model guidance rather than a validation boundary; the server retains a defensive maximum to bound pathological output. Invalid events isolate their candidate and never clear other valid candidates. Final terminal candidates are deduplicated and the expansion phase targets 5-10 total candidates.
+Append events immediately update the preview trie. A non-empty candidate becomes selectable only after a terminal event. The requested 50-100 Unicode-code-point length is model guidance rather than a validation boundary; the server retains a defensive maximum to bound pathological output. Invalid events isolate their candidate and never clear other valid candidates. Final terminal candidates are deduplicated. One seed plus exactly two requested branches produces at most three displayed candidates; extra model output is ignored and missing branches are not retried merely to fill the count.
 
 ## Incremental branch generation
 
@@ -77,7 +77,7 @@ The server owns model-output normalization and emits only validated protocol eve
 
 ## Trie and UI behavior
 
-Streaming events incrementally extend the existing trie. The popup displays incomplete candidates with a generating state and disables pointer, number-key, and Enter selection for them. Terminal candidates use the existing complete-candidate selection flow. Complete candidates remain sorted by remaining text length, with stable source rank as tie-breaker.
+Streaming events incrementally extend the existing trie. The popup displays incomplete candidates with a generating state and disables pointer, number-key, and Enter selection for them. Terminal candidates use the existing complete-candidate selection flow. Candidates remain in stable source order rather than being sorted by text length: the seed is first, followed by branch one and branch two in model-output order. Streaming text growth never moves a row, and numeric shortcuts remain aligned to those stable positions.
 
 The model is prompted to reuse a high-confidence prefix and introduce meaningful divergence at different positions. The seed phase completes one path before expansion begins; expansion does not delay first selection.
 
