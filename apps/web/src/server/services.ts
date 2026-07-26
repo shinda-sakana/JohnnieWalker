@@ -1,15 +1,15 @@
 import type { DistillDatabase, DomainSkillMutationOperation } from "@browser-distill/db"
 import {
   buildDistillPrompt,
-  buildReviewPrompt,
+  buildPreferenceReviewPrompt,
   domainDistillResultSchema,
   pageInputSchema,
-  reviewResultSchema,
+  preferenceReviewResultSchema,
   type DomainDistillResult,
   type CardReconciliationResult,
   type CompletionCandidateBatch,
   type PageInput,
-  type ReviewResult,
+  type PreferenceReviewResult,
 } from "@browser-distill/shared"
 import { resolve } from "node:path"
 import {
@@ -27,12 +27,9 @@ export interface ModelGateway {
   retrievalTerms?(text: string): Promise<string[]>
   completionTerms?(prompt: string, signal?: AbortSignal): Promise<string[]>
   distill(prompt: string): Promise<DomainDistillResult>
-  review(prompt: string): Promise<ReviewResult>
+  reviewPreference(prompt: string): Promise<PreferenceReviewResult>
   reconcile?(prompt: string): Promise<CardReconciliationResult>
-  complete?(
-    prompt: string,
-    toolbox: CompletionSkillToolbox,
-  ): Promise<CompletionCandidateBatch>
+  complete?(prompt: string, toolbox: CompletionSkillToolbox): Promise<CompletionCandidateBatch>
 }
 export type DomainSkillChange = {
   skillId: string
@@ -42,6 +39,11 @@ export type DomainSkillChange = {
   changeSummary: string
   diff: ReturnType<typeof createLineDiff>
 }
+export type PreferenceReviewOutcome =
+  | { status: "skipped"; rationale: string }
+  | { status: "created" | "updated"; skillId: string; versionId: string; rationale: string }
+  | { status: "unchanged"; skillId?: string; versionId?: string; rationale: string }
+  | { status: "failed"; error: string }
 
 export function createServices(
   db: DistillDatabase,
@@ -52,13 +54,14 @@ export function createServices(
     onSkillCommitted?: () => void
   } = {},
 ) {
-  let reviewRunning = false
   const skillRoot = options.skillRoot ?? resolve(process.cwd(), "data/skills"),
     materialize = options.materialize ?? materializeSkill
   return {
-    async distillPage(
-      input: PageInput,
-    ): Promise<{ domain: string; domainSkillChanges: DomainSkillChange[] }> {
+    async distillPage(input: PageInput): Promise<{
+      domain: string
+      domainSkillChanges: DomainSkillChange[]
+      preferenceReview: PreferenceReviewOutcome
+    }> {
       const page = pageInputSchema.parse(input),
         job = db.createJob(page)
       try {
@@ -139,56 +142,70 @@ export function createServices(
         } catch (error) {
           console.error("Failed to record committed domain skill distillation", error)
         }
-        return { domain, domainSkillChanges }
+        let preferenceReview: PreferenceReviewOutcome = {
+          status: "skipped",
+          rationale: "No trusted user distillation requirement",
+        }
+        const requirement = page.distillRequirement?.trim()
+        if (requirement) {
+          try {
+            const classification = page.classification ?? {
+              kind: "generic",
+              family: "generic",
+              confidence: 0.5,
+            }
+            const decision = preferenceReviewResultSchema.parse(
+              await model.reviewPreference(
+                buildPreferenceReviewPrompt({
+                  requirement,
+                  classification,
+                  domain,
+                  skills: db.activeSkills(),
+                }),
+              ),
+            )
+            if (decision.operation === "create") {
+              const skill = db.createSkill(
+                decision.name,
+                decision.content,
+                true,
+                decision.rationale,
+              )
+              preferenceReview = {
+                status: "created",
+                skillId: skill.id,
+                versionId: skill.activeVersionId,
+                rationale: decision.rationale,
+              }
+            } else if (decision.operation === "update") {
+              const skill = db.listSkills().find(item => item.id === decision.skillId)
+              if (!skill) throw new Error("Preference Skill update target is invalid")
+              const update = db.addSkillVersion(skill.id, decision.content, decision.rationale)
+              preferenceReview = update.changed
+                ? {
+                    status: "updated",
+                    skillId: skill.id,
+                    versionId: update.versionId,
+                    rationale: decision.rationale,
+                  }
+                : {
+                    status: "unchanged",
+                    skillId: skill.id,
+                    versionId: update.versionId,
+                    rationale: decision.rationale,
+                  }
+            } else preferenceReview = { status: "unchanged", rationale: decision.rationale }
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : "Unknown preference review error"
+            console.error("Failed to review page-type preference", error)
+            preferenceReview = { status: "failed", error: message }
+          }
+        }
+        return { domain, domainSkillChanges, preferenceReview }
       } catch (error) {
         db.failJob(job.id, error instanceof Error ? error.message : "Unknown model error")
         throw error
-      }
-    },
-    async runReview(trigger: "manual" | "scheduled") {
-      if (reviewRunning) return { status: "skipped" as const, reason: "Review already running" }
-      reviewRunning = true
-      try {
-        const after = db.lastSuccessfulFeedbackId(),
-          feedback = db.getFeedbackSince(after),
-          through = feedback.at(-1)?.id ?? after
-        const reviewId = db.createReview(trigger, after, through)
-        if (!feedback.length) {
-          db.finishReview(reviewId, "skipped")
-          return { status: "skipped" as const, reason: "No new feedback" }
-        }
-        try {
-          const preferences = db.activeSkills()
-          const learningFeedback = feedback.filter(
-            item => item.signal === "like" || item.signal === "dislike",
-          )
-          if (!learningFeedback.length) {
-            db.finishReview(reviewId, "skipped")
-            return { status: "skipped" as const, reason: "No new preference feedback" }
-          }
-          const result = reviewResultSchema.parse(
-            await model.review(
-              buildReviewPrompt(
-                learningFeedback.map(f => ({ cardTitle: f.cardTitle, signal: f.signal })),
-                preferences.map(skill => ({ name: skill.name, content: skill.content })),
-              ),
-            ),
-          )
-          const existing = db.listSkills().find(skill => skill.name === result.skillName)
-          if (existing) db.addSkillVersion(existing.id, result.content, result.rationale)
-          else db.createSkill(result.skillName, result.content, true, result.rationale)
-          db.finishReview(reviewId, "succeeded")
-          return { status: "succeeded" as const }
-        } catch (error) {
-          db.finishReview(
-            reviewId,
-            "failed",
-            error instanceof Error ? error.message : "Unknown review error",
-          )
-          throw error
-        }
-      } finally {
-        reviewRunning = false
       }
     },
   }

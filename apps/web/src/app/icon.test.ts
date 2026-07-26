@@ -17,8 +17,6 @@ const mapping = {
   distill: "ExperimentOutlined",
   panel: "LayoutOutlined",
   favorite: "StarOutlined",
-  like: "LikeOutlined",
-  dislike: "DislikeOutlined",
 } as const
 
 describe("semantic icon mapping", () => {

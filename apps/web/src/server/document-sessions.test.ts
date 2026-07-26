@@ -57,7 +57,11 @@ describe("document session orchestration", () => {
         inaccessible: [],
       }
     })
-    const distill = vi.fn(async () => ({ domain: "example.com", domainSkillChanges: [] }))
+    const distill = vi.fn(async () => ({
+      domain: "example.com",
+      domainSkillChanges: [],
+      preferenceReview: { status: "failed", error: "preference unavailable" },
+    }))
     const publish = vi.fn()
     const sessions = createDocumentSessionService(db, { explore, distill, publish })
     const upload = sessions.createUpload({
@@ -87,6 +91,11 @@ describe("document session orchestration", () => {
       expect.objectContaining({
         content: expect.stringContaining("Enough source evidence"),
         distillRequirement: "重点关注数据库迁移风险",
+        classification: expect.objectContaining({
+          kind: expect.any(String),
+          family: expect.any(String),
+          confidence: expect.any(Number),
+        }),
       }),
     )
     expect(sessions.getSessionDetail(started.sessionId)).toMatchObject({
@@ -99,7 +108,10 @@ describe("document session orchestration", () => {
       session: { status: "succeeded" },
       messages: expect.arrayContaining([expect.objectContaining({ kind: "completion" })]),
       events: expect.arrayContaining([expect.objectContaining({ type: "read_content" })]),
-      result: { domain: "example.com" },
+      result: {
+        domain: "example.com",
+        preferenceReview: { status: "failed", error: "preference unavailable" },
+      },
       snapshotNodes: [
         expect.objectContaining({ tag: "body", parentId: undefined, childCount: 1 }),
         expect.objectContaining({ tag: "main", role: "main", childCount: 0 }),

@@ -4,12 +4,10 @@ import {
   AppstoreOutlined,
   DashboardOutlined,
   DiffOutlined,
-  DislikeOutlined,
   ExperimentOutlined,
   FileTextOutlined,
   HistoryOutlined,
   LayoutOutlined,
-  LikeOutlined,
   ReadOutlined,
   ReloadOutlined,
   RollbackOutlined,
@@ -34,8 +32,6 @@ export type IconName =
   | "distill"
   | "panel"
   | "favorite"
-  | "like"
-  | "dislike"
 
 const icons = {
   dashboard: DashboardOutlined,
@@ -52,8 +48,6 @@ const icons = {
   distill: ExperimentOutlined,
   panel: LayoutOutlined,
   favorite: StarOutlined,
-  like: LikeOutlined,
-  dislike: DislikeOutlined,
 } satisfies Record<IconName, typeof DashboardOutlined>
 
 export function Icon({

@@ -43,7 +43,7 @@ describe("DistillDatabase", () => {
     },
   }
 
-  it("keeps favorite independent and records only explicit preference changes for learning", () => {
+  it("keeps favorite as the only card feedback state", () => {
     const db = createDatabase(":memory:")
     const job = db.createJob({
       title: "Feedback",
@@ -54,16 +54,9 @@ describe("DistillDatabase", () => {
       { title: "Card", summary: "Summary", keyPoints: ["Point"], tags: [] },
     ])
 
-    db.updateFeedback(card.id, { favorite: true })
-    db.updateFeedback(card.id, { preference: "like" })
-    const updated = db.updateFeedback(card.id, { preference: "dislike" })
-
-    expect(updated).toMatchObject({ favorite: true, preference: "dislike" })
-    expect(db.getFeedbackSince(0).map(event => event.signal)).toEqual([
-      "favorite",
-      "like",
-      "dislike",
-    ])
+    const updated = db.updateFeedback(card.id, { favorite: true })
+    expect(updated).toMatchObject({ favorite: true })
+    expect(updated).not.toHaveProperty("preference")
     db.close()
   })
   let db: DistillDatabase
@@ -122,7 +115,7 @@ describe("DistillDatabase", () => {
   })
   afterEach(() => db.close())
 
-  it("stores cards and mutually exclusive preference feedback", () => {
+  it("stores favorite card feedback", () => {
     const job = db.createJob({
       title: "Page",
       url: "https://example.com",
@@ -131,19 +124,13 @@ describe("DistillDatabase", () => {
     const [card] = db.completeJob(job.id, [
       { title: "Idea", summary: "Summary", keyPoints: ["Point"], tags: [] },
     ])
-    db.updateFeedback(card.id, { preference: "like" })
-    db.updateFeedback(card.id, { preference: "dislike", favorite: true })
-    expect(db.listCards()[0]).toMatchObject({ preference: "dislike", favorite: true })
-    expect(db.getFeedbackSince(0).map(item => item.signal)).toEqual(["like", "dislike", "favorite"])
+    db.updateFeedback(card.id, { favorite: true })
+    expect(db.listCards()[0]).toMatchObject({ favorite: true })
+    expect(db.listCards()[0]).not.toHaveProperty("preference")
   })
 
   it("clears business data while preserving settings", () => {
-    db.updateSettings({
-      autoReviewEnabled: false,
-      reviewIntervalMinutes: 120,
-      similarityThreshold: 0.9,
-      topK: 8,
-    })
+    db.updateSettings({ similarityThreshold: 0.9, topK: 8 })
     db.createSkill("Preference", "Prefer examples")
     db.applyDomainSkillVersion({
       domain: "example.com",
@@ -172,12 +159,7 @@ describe("DistillDatabase", () => {
     expect(db.listCards()).toEqual([])
     expect(db.listSkills()).toEqual([])
     expect(db.listDomainSkills()).toEqual([])
-    expect(db.getSettings()).toEqual({
-      autoReviewEnabled: false,
-      reviewIntervalMinutes: 120,
-      similarityThreshold: 0.9,
-      topK: 8,
-    })
+    expect(db.getSettings()).toEqual({ similarityThreshold: 0.9, topK: 8 })
     const next = db.applyDomainSkillVersion({
       domain: "after.example",
       slug: "knowledge",
@@ -230,7 +212,10 @@ describe("DistillDatabase", () => {
 
   it("includes persisted writing history in clearBusinessData", () => {
     const task = db.createWritingTask(writingInput)
-    db.appendWritingTaskEvent(task.id, { sequence: 1, event: { type: "status", status: "researching" } })
+    db.appendWritingTaskEvent(task.id, {
+      sequence: 1,
+      event: { type: "status", status: "researching" },
+    })
 
     db.clearBusinessData()
 
@@ -248,12 +233,18 @@ describe("DistillDatabase", () => {
       CREATE TABLE jobs (id TEXT PRIMARY KEY,page_id TEXT NOT NULL REFERENCES pages(id),status TEXT NOT NULL,error TEXT,created_at INTEGER NOT NULL,completed_at INTEGER);
       CREATE TABLE cards (id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id),title TEXT NOT NULL,summary TEXT NOT NULL,key_points TEXT NOT NULL,tags TEXT NOT NULL,source_context TEXT,favorite INTEGER NOT NULL DEFAULT 0,preference TEXT,created_at INTEGER NOT NULL,current_version_id TEXT,archived_at INTEGER);
       CREATE TABLE feedback_events (id INTEGER PRIMARY KEY AUTOINCREMENT,card_id TEXT NOT NULL REFERENCES cards(id),card_title TEXT NOT NULL,signal TEXT NOT NULL,created_at INTEGER NOT NULL);
+      CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK(id=1),auto_review_enabled INTEGER NOT NULL,review_interval_minutes INTEGER NOT NULL,card_similarity_threshold REAL NOT NULL,card_similarity_top_k INTEGER NOT NULL);
+      CREATE TABLE skills (id TEXT PRIMARY KEY,name TEXT NOT NULL,enabled INTEGER NOT NULL,active_version_id TEXT,created_at INTEGER NOT NULL);
+      CREATE TABLE skill_versions (id TEXT PRIMARY KEY,skill_id TEXT NOT NULL REFERENCES skills(id),content TEXT NOT NULL,rationale TEXT NOT NULL,created_at INTEGER NOT NULL);
       CREATE TABLE knowledge_card_versions (id TEXT PRIMARY KEY,card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,parent_version_id TEXT REFERENCES knowledge_card_versions(id),title TEXT NOT NULL,summary TEXT NOT NULL,key_points TEXT NOT NULL,tags TEXT NOT NULL,source_context TEXT,change_reason TEXT NOT NULL,created_at INTEGER NOT NULL);
       INSERT INTO pages VALUES ('p','Page','https://example.com','body',NULL,1);
       INSERT INTO jobs VALUES ('j','p','succeeded',NULL,1,2);
       INSERT INTO cards VALUES ('c','j','Card','Summary','["Point"]','[]',NULL,1,'like',1,'v',NULL);
       INSERT INTO knowledge_card_versions VALUES ('v','c',NULL,'Card','Summary','["Point"]','[]',NULL,'legacy',1);
       INSERT INTO feedback_events(card_id,card_title,signal,created_at) VALUES ('c','Card','like',2);
+      INSERT INTO settings VALUES (1,0,120,0.9,8);
+      INSERT INTO skills VALUES ('pref','Existing preference',1,'pref-v1',1);
+      INSERT INTO skill_versions VALUES ('pref-v1','pref','Prefer boundaries','legacy',1);
     `)
     legacy.close()
     db = createDatabase(path)
@@ -269,10 +260,19 @@ describe("DistillDatabase", () => {
     expect((raw.prepare("SELECT count(*) count FROM jobs").get() as { count: number }).count).toBe(
       1,
     )
+    expect(
+      raw
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('feedback_events','reviews')",
+        )
+        .get(),
+    ).toBeUndefined()
     raw.close()
-    expect(db.listCards()).toMatchObject([{ id: "c", favorite: true, preference: "like" }])
-    expect(db.getFeedbackSince(0)).toHaveLength(1)
+    expect(db.listCards()).toMatchObject([{ id: "c", favorite: true }])
+    expect(db.listCards()[0]).not.toHaveProperty("preference")
     expect(db.listCardVersions("c")).toMatchObject([{ id: "v", changeReason: "legacy" }])
+    expect(db.getSettings()).toEqual({ similarityThreshold: 0.9, topK: 8 })
+    expect(db.listSkills()[0]).toMatchObject({ id: "pref", name: "Existing preference" })
     db.close()
     unlinkSync(path)
     db = createDatabase(":memory:")
@@ -292,14 +292,10 @@ describe("DistillDatabase", () => {
   })
 
   it("creates default settings and versioned skills", () => {
-    expect(db.getSettings()).toEqual({
-      autoReviewEnabled: true,
-      reviewIntervalMinutes: 60,
-      similarityThreshold: 0.82,
-      topK: 5,
-    })
+    expect(db.getSettings()).toEqual({ similarityThreshold: 0.82, topK: 5 })
     const skill = db.createSkill("Interests", "Prefer systems topics", true, "manual")
-    db.addSkillVersion(skill.id, "Prefer databases", "review")
+    expect(db.addSkillVersion(skill.id, "Prefer systems topics", "duplicate").changed).toBe(false)
+    expect(db.addSkillVersion(skill.id, "Prefer databases", "review").changed).toBe(true)
     expect(db.listSkills()[0].versions).toHaveLength(2)
   })
 
@@ -325,7 +321,6 @@ describe("DistillDatabase", () => {
       id: "card-1",
       title: "Legacy",
       favorite: true,
-      preference: "like",
     })
     db.close()
     db = createDatabase(path)
@@ -424,7 +419,7 @@ describe("DistillDatabase", () => {
     })
   })
 
-  it("retains card feedback while switching immutable versions", () => {
+  it("retains favorite while switching immutable versions", () => {
     const job = db.createJob({
       title: "Page",
       url: "https://example.com",
@@ -433,7 +428,7 @@ describe("DistillDatabase", () => {
     const [card] = db.completeJob(job.id, [
       { title: "First", summary: "Summary", keyPoints: ["Point"], tags: [] },
     ])
-    db.updateFeedback(card.id, { preference: "like", favorite: true })
+    db.updateFeedback(card.id, { favorite: true })
     db.addKnowledgeCardVersion(card.id, {
       title: "Second",
       summary: "Revised",
@@ -444,7 +439,6 @@ describe("DistillDatabase", () => {
     expect(db.listCardVersions(card.id)).toHaveLength(2)
     expect(db.listCards()[0]).toMatchObject({
       title: "Second",
-      preference: "like",
       favorite: true,
     })
   })

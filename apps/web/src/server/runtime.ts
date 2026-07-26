@@ -18,7 +18,6 @@ import { createWritingTaskService } from "./writing-task-service"
 
 const globalRuntime = globalThis as typeof globalThis & {
   __browserDistill?: ReturnType<typeof makeRuntime>
-  __browserDistillTimer?: NodeJS.Timeout
   __browserDistillShutdown?: Promise<void>
   __browserDistillCardEvents?: ReturnType<typeof createCardEventHub>
 }
@@ -48,8 +47,16 @@ function makeRuntime() {
   }
   const services = createServices(db, model, { onSkillCommitted: notifySkillCommitted })
   const completions = createCompletionService({ db, model })
-  const completionContext = createCompletionContextService({ db, model, diagnostic: completionDiagnostic })
-  const completionStreams = createCompletionStreamService({ model, context: completionContext, diagnostic: completionDiagnostic })
+  const completionContext = createCompletionContextService({
+    db,
+    model,
+    diagnostic: completionDiagnostic,
+  })
+  const completionStreams = createCompletionStreamService({
+    model,
+    context: completionContext,
+    diagnostic: completionDiagnostic,
+  })
   db.failInterruptedWritingTasks()
   const writingTasks = createWritingTaskService({ db, model: createWritingModel() })
   const sessionEvents = createSessionEventHub()
@@ -108,23 +115,4 @@ export function resetRuntime() {
   })()
   globalRuntime.__browserDistillShutdown = shutdown
   return shutdown
-}
-export function startScheduler() {
-  if (globalRuntime.__browserDistillTimer) return
-  globalRuntime.__browserDistillTimer = setInterval(runSchedulerTick, 30_000)
-  globalRuntime.__browserDistillTimer.unref()
-}
-
-export async function runSchedulerTick() {
-  try {
-    const { db, services } = runtime()
-    const settings = db.getSettings()
-    if (!settings.autoReviewEnabled) return
-    const last = db.listReviews()[0] as any
-    const due = !last || Date.now() - last.created_at >= settings.reviewIntervalMinutes * 60_000
-    if (due) await services.runReview("scheduled").catch(console.error)
-  } catch (error) {
-    if (globalRuntime.__browserDistillShutdown) return
-    console.error("Scheduled review tick failed", error)
-  }
 }

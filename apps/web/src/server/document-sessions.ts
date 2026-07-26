@@ -62,6 +62,7 @@ export function createDocumentSessionService(
       content: string
       description?: string
       distillRequirement?: string
+      classification?: { kind: string; family: string; confidence: number }
     }) => Promise<DistillResult>
     schedule?: (work: () => void) => void
     cursorSecret?: string
@@ -146,6 +147,11 @@ export function createDocumentSessionService(
         description: `Snapshot classification: ${context.classification.kind}`,
         content,
         distillRequirement,
+        classification: {
+          kind: context.classification.kind,
+          family: context.classification.family,
+          confidence: context.classification.confidence,
+        },
       })
       db.updateDocumentReadSession(sessionId, {
         status: "succeeded",

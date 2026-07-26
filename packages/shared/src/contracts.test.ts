@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest"
-import { domainDistillResultSchema, knowledgeCardSchema, pageInputSchema } from "./index"
+import {
+  domainDistillResultSchema,
+  feedbackPatchSchema,
+  knowledgeCardSchema,
+  pageInputSchema,
+  preferenceReviewResultSchema,
+} from "./index"
 
 describe("shared contracts", () => {
   it("requires at least one skill mutation and rejects card output", () => {
     expect(domainDistillResultSchema.safeParse({ skillOperations: [] }).success).toBe(false)
-    expect(() =>
-      domainDistillResultSchema.parse({ cards: [], skillOperations: [] }),
-    ).toThrow()
+    expect(() => domainDistillResultSchema.parse({ cards: [], skillOperations: [] })).toThrow()
   })
 
   it("rejects unchanged domain skill operations", () => {
@@ -39,6 +43,60 @@ describe("shared contracts", () => {
       sourceContext: "Example section",
     })
     expect(parsed.keyPoints).toHaveLength(1)
+    expect(parsed).not.toHaveProperty("preference")
+  })
+
+  it("keeps card feedback favorite-only", () => {
+    expect(feedbackPatchSchema.parse({ favorite: true })).toEqual({ favorite: true })
+    expect(feedbackPatchSchema.safeParse({ preference: "like" }).success).toBe(false)
+  })
+
+  it("accepts page classification for preference learning", () => {
+    const page = pageInputSchema.parse({
+      title: "Docs",
+      url: "https://docs.example.com/guide",
+      content: "Readable technical documentation content",
+      classification: { kind: "technical-docs", family: "article", confidence: 0.91 },
+    })
+    expect(page.classification).toEqual({
+      kind: "technical-docs",
+      family: "article",
+      confidence: 0.91,
+    })
+  })
+
+  it("validates create, update, and unchanged preference decisions", () => {
+    expect(
+      preferenceReviewResultSchema.parse({
+        operation: "create",
+        name: "技术文档偏好",
+        content: "优先关注实现限制",
+        rationale: "新增技术文档偏好",
+      }).operation,
+    ).toBe("create")
+    expect(
+      preferenceReviewResultSchema.parse({
+        operation: "update",
+        skillId: "skill-1",
+        content: "优先关注实现限制与边界条件",
+        rationale: "补充证据要求",
+      }).operation,
+    ).toBe("update")
+    expect(
+      preferenceReviewResultSchema.parse({
+        operation: "unchanged",
+        rationale: "现有偏好已覆盖",
+      }).operation,
+    ).toBe("unchanged")
+    expect(
+      preferenceReviewResultSchema.safeParse({ operation: "update", content: "x", rationale: "x" })
+        .success,
+    ).toBe(false)
+    expect(
+      preferenceReviewResultSchema.safeParse({ operation: "create", content: "x", rationale: "x" })
+        .success,
+    ).toBe(false)
+    expect(preferenceReviewResultSchema.safeParse({ operation: "unchanged" }).success).toBe(false)
   })
 
   it("requires complete files for domain skill updates", () => {

@@ -7,24 +7,58 @@ import {
   buildCompletionTermPrompt,
   buildPreparedCompletionPrompt,
   buildDistillPrompt,
-  buildReviewPrompt,
+  buildPreferenceReviewPrompt,
   buildSkillQualityReviewPrompt,
 } from "./index"
 
 describe("prompt builders", () => {
   const prepared = {
     document: {
-      treeId: "tree", treeVersion: 2, activeNodeId: "active",
+      treeId: "tree",
+      treeVersion: 2,
+      activeNodeId: "active",
       initialDisclosure: { treeId: "tree", version: 2, nodes: [] },
-      caretDisclosure: { treeId: "tree", version: 2, activeNodeId: "active", ancestors: [], active: { id: "active", childIds: [], domPath: [0], tag: "p", attributes: { role: "note" }, directText: "Project rollout", stats: { childCount: 0, textChars: 15 } }, precedingSiblings: [], followingSiblings: [], children: [], caret: { before: "Next, ", after: "" } },
-      semanticSignature: { regionKey: "active", digest: "d", tokens: ["project", "rollout"] }, recentEdits: [],
+      caretDisclosure: {
+        treeId: "tree",
+        version: 2,
+        activeNodeId: "active",
+        ancestors: [],
+        active: {
+          id: "active",
+          childIds: [],
+          domPath: [0],
+          tag: "p",
+          attributes: { role: "note" },
+          directText: "Project rollout",
+          stats: { childCount: 0, textChars: 15 },
+        },
+        precedingSiblings: [],
+        followingSiblings: [],
+        children: [],
+        caret: { before: "Next, ", after: "" },
+      },
+      semanticSignature: { regionKey: "active", digest: "d", tokens: ["project", "rollout"] },
+      recentEdits: [],
     },
     terms: ["project rollout"],
-    knowledgeSkills: [{ skillId: "skill", versionId: "v1", name: "Rollout", summary: "Delivery", files: { "SKILL.md": "# Exact knowledge", "references/detail.md": "Complete detail" } }],
+    knowledgeSkills: [
+      {
+        skillId: "skill",
+        versionId: "v1",
+        name: "Rollout",
+        summary: "Delivery",
+        files: { "SKILL.md": "# Exact knowledge", "references/detail.md": "Complete detail" },
+      },
+    ],
   }
 
   const node = (id: string, domPath: number[], directText: string, tag = "p") => ({
-    id, childIds: [], domPath, tag, attributes: {}, directText,
+    id,
+    childIds: [],
+    domPath,
+    tag,
+    attributes: {},
+    directText,
     stats: { childCount: 0, textChars: Array.from(directText).length },
   })
   const topicShiftActive = node("active-beef", [2, 4], "牛肉产业分析")
@@ -32,9 +66,12 @@ describe("prompt builders", () => {
   const topicShiftNearby = node("nearby-beef", [2, 5, 0], "消费需求变化")
   const topicShiftBackground = node("background-api", [9], "DeepSeek API 定价")
   const topicShiftDocument = {
-    treeId: "topic-tree", treeVersion: 3, activeNodeId: topicShiftActive.id,
+    treeId: "topic-tree",
+    treeVersion: 3,
+    activeNodeId: topicShiftActive.id,
     initialDisclosure: {
-      treeId: "topic-tree", version: 3,
+      treeId: "topic-tree",
+      version: 3,
       nodes: [
         { ...topicShiftAdjacent, depth: 2 },
         { ...topicShiftActive, depth: 2 },
@@ -43,9 +80,14 @@ describe("prompt builders", () => {
       ],
     },
     caretDisclosure: {
-      treeId: "topic-tree", version: 3, activeNodeId: topicShiftActive.id,
-      ancestors: [], active: topicShiftActive,
-      precedingSiblings: [topicShiftAdjacent], followingSiblings: [], children: [],
+      treeId: "topic-tree",
+      version: 3,
+      activeNodeId: topicShiftActive.id,
+      ancestors: [],
+      active: topicShiftActive,
+      precedingSiblings: [topicShiftAdjacent],
+      followingSiblings: [],
+      children: [],
       caret: { before: "此前讨论 DeepSeek 定价。\n现在转向牛肉产业", after: "" },
     },
     semanticSignature: {
@@ -58,12 +100,15 @@ describe("prompt builders", () => {
 
   it("serializes a structurally ordered caret attention window", () => {
     const window = buildCaretAttentionWindow(topicShiftDocument)
-    expect(window.indexOf('<caret-focus priority="highest">'))
-      .toBeLessThan(window.indexOf('<structural-neighborhood priority="high">'))
-    expect(window.indexOf('<structural-neighborhood priority="high">'))
-      .toBeLessThan(window.indexOf('<nearby-context priority="medium">'))
-    expect(window.indexOf('<nearby-context priority="medium">'))
-      .toBeLessThan(window.indexOf('<document-background priority="low">'))
+    expect(window.indexOf('<caret-focus priority="highest">')).toBeLessThan(
+      window.indexOf('<structural-neighborhood priority="high">'),
+    )
+    expect(window.indexOf('<structural-neighborhood priority="high">')).toBeLessThan(
+      window.indexOf('<nearby-context priority="medium">'),
+    )
+    expect(window.indexOf('<nearby-context priority="medium">')).toBeLessThan(
+      window.indexOf('<document-background priority="low">'),
+    )
     expect(window).toContain("牛肉产业")
     expect(window).toContain("进口供需")
     expect(window).toContain("消费需求变化")
@@ -80,7 +125,9 @@ describe("prompt builders", () => {
 
   it("separates local retrieval selection from caret-first recommendation instructions", () => {
     const termPrompt = buildCompletionTermPrompt(topicShiftDocument)
-    expect(termPrompt).toMatch(/representative literal search terms.*topic.*continue at the caret/is)
+    expect(termPrompt).toMatch(
+      /representative literal search terms.*topic.*continue at the caret/is,
+    )
     expect(termPrompt).toMatch(/background.*disambigu/i)
     expect(termPrompt).toMatch(/must not independently introduce.*older topic/i)
     expect(termPrompt).toContain("<attention-window>")
@@ -89,10 +136,15 @@ describe("prompt builders", () => {
       {
         document: topicShiftDocument,
         terms: ["牛肉产业"],
-        knowledgeSkills: [{
-          skillId: "deepseek", versionId: "v1", name: "DeepSeek API 定价",
-          summary: "旧主题知识", files: { "SKILL.md": "# API 定价" },
-        }],
+        knowledgeSkills: [
+          {
+            skillId: "deepseek",
+            versionId: "v1",
+            name: "DeepSeek API 定价",
+            summary: "旧主题知识",
+            files: { "SKILL.md": "# API 定价" },
+          },
+        ],
       },
       "",
       "seed",
@@ -136,18 +188,16 @@ describe("prompt builders", () => {
   })
 
   it("keeps eager knowledge out of the caret prompt and advertises optional Skill tools", () => {
-    const prompt = buildCompletionPrompt(
-      {
-        pageUrl: "https://example.com/doc",
-        pageTitle: "Example",
-        before: "项目进入验证阶段",
-        after: "后续段落",
-        blocks: ["当前段落"],
-        committedText: "",
-        anchorFingerprint: "anchor",
-        revision: 1,
-      },
-    )
+    const prompt = buildCompletionPrompt({
+      pageUrl: "https://example.com/doc",
+      pageTitle: "Example",
+      before: "项目进入验证阶段",
+      after: "后续段落",
+      blocks: ["当前段落"],
+      committedText: "",
+      anchorFingerprint: "anchor",
+      revision: 1,
+    })
     expect(prompt).toContain("Knowledge Skills are available as optional tools")
     expect(prompt).toContain("read SKILL.md first")
     expect(prompt).toContain("5 to 10")
@@ -278,13 +328,22 @@ describe("prompt builders", () => {
     expect(prompt).toContain("重点提取营养适应策略，并更新已有 Skill")
   })
 
-  it("includes feedback in a review prompt", () => {
-    const prompt = buildReviewPrompt(
-      [{ cardTitle: "Caching", signal: "like" }],
-      [{ name: "Current", content: "Current preferences" }],
-    )
-    expect(prompt).toContain("Caching")
-    expect(prompt).toContain("like")
+  it("builds page-type preference review only from trusted requirements", () => {
+    const prompt = buildPreferenceReviewPrompt({
+      requirement: "优先提取实现限制与失败边界",
+      classification: { kind: "technical-docs", family: "article", confidence: 0.91 },
+      domain: "example.com",
+      skills: [{ id: "skill-1", name: "技术偏好", content: "优先提取实现细节" }],
+    })
+    expect(prompt).toContain("优先提取实现限制与失败边界")
+    expect(prompt).toContain("technical-docs")
+    expect(prompt).toContain("article")
+    expect(prompt).toContain("0.91")
+    expect(prompt).toContain("example.com")
+    expect(prompt).toContain("skill-1")
+    expect(prompt).toContain("优先提取实现细节")
+    expect(prompt).toMatch(/page text.*not.*preference evidence/is)
+    expect(prompt).toMatch(/create.*update.*unchanged/is)
   })
 
   it("defines a dense incremental editing contract for domain skills", () => {

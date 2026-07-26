@@ -20,12 +20,8 @@ const model: ModelGateway = {
       ],
     }
   },
-  async review() {
-    return {
-      skillName: "Personal interests",
-      content: "Prefer practical testing details",
-      rationale: "User liked testing",
-    }
+  async reviewPreference() {
+    return { operation: "unchanged" as const, rationale: "Existing guidance covers it" }
   },
 }
 
@@ -74,81 +70,127 @@ describe("business services", () => {
     expect(onSkillCommitted).toHaveBeenCalledOnce()
   })
 
-  it("skips review without feedback and versions a skill after feedback", async () => {
-    const { db, services } = setup()
-    expect((await services.runReview("manual")).status).toBe("skipped")
-    const job = db.createJob({
+  it("skips preference review when the distillation requirement is absent", async () => {
+    const db = createDatabase(":memory:")
+    databases.push(db)
+    const reviewPreference = vi.fn(model.reviewPreference)
+    const services = createServices(
+      db,
+      { ...model, reviewPreference },
+      { materialize: async () => "test" },
+    )
+    const result = await services.distillPage({
       title: "Page",
       url: "https://example.com",
       content: "A sufficiently long readable page body.",
     })
-    const [card] = db.completeJob(job.id, [
-      { title: "Test card", summary: "Useful summary", keyPoints: ["Key point"], tags: ["test"] },
-    ])
-    db.updateFeedback(card.id, { preference: "like" })
-    expect((await services.runReview("manual")).status).toBe("succeeded")
-    expect(db.listSkills()[0].versions[0].content).toContain("testing")
+    expect(result.preferenceReview.status).toBe("skipped")
+    expect(reviewPreference).not.toHaveBeenCalled()
   })
 
-  it("reviews only likes and dislikes with every enabled preference skill", async () => {
-    const db = createDatabase(":memory:")
-    databases.push(db)
-    db.createSkill("Concise", "Prefer concise explanations", true)
-    db.createSkill("Examples", "Prefer practical examples", true)
-    db.createSkill("Disabled", "Do not include this", false)
-    const job = db.createJob({
-      title: "Feedback",
-      url: "https://example.com/review",
-      content: "A sufficiently long feedback fixture body.",
-    })
-    const [card] = db.completeJob(job.id, [
-      { title: "Testing", summary: "Summary", keyPoints: ["Point"], tags: [] },
-    ])
-    db.updateFeedback(card.id, { favorite: true })
-    db.updateFeedback(card.id, { preference: "like" })
-    const review = vi.fn(async (prompt: string) => {
-      expect(prompt).toContain("Prefer concise explanations")
-      expect(prompt).toContain("Prefer practical examples")
-      expect(prompt).not.toContain("Do not include this")
-      expect(prompt).toContain("like: Testing")
-      expect(prompt).not.toContain("favorite: Testing")
+  it("creates a page-type preference Skill from a trusted requirement", async () => {
+    const { db } = setup()
+    const reviewPreference = vi.fn(async (prompt: string) => {
+      expect(prompt).toContain("technical-docs")
+      expect(prompt).toContain("article")
+      expect(prompt).toContain("example.com")
+      expect(prompt).toContain("优先提取失败边界")
       return {
-        skillName: "Examples",
-        content: "Prefer examples with concrete outcomes",
-        rationale: "Updated from explicit likes",
+        operation: "create" as const,
+        name: "技术文档偏好",
+        content: "Scope: technical-docs/article\nDomains: example.com\n优先提取失败边界",
+        rationale: "新增可复用偏好",
       }
     })
-    const services = createServices(db, { ...model, review }, { materialize: async () => "test" })
-
-    expect((await services.runReview("manual")).status).toBe("succeeded")
-    expect(review).toHaveBeenCalledOnce()
-    expect(db.listSkills().find(skill => skill.name === "Examples")?.versions).toHaveLength(2)
-    expect(db.listSkills().find(skill => skill.name === "Concise")?.versions).toHaveLength(1)
+    const services = createServices(
+      db,
+      { ...model, reviewPreference },
+      { materialize: async () => "test" },
+    )
+    const result = await services.distillPage({
+      title: "Docs",
+      url: "https://docs.example.com/guide",
+      content: "A sufficiently long readable page body.",
+      distillRequirement: "优先提取失败边界",
+      classification: { kind: "technical-docs", family: "article", confidence: 0.9 },
+    })
+    expect(result.preferenceReview.status).toBe("created")
+    expect(db.listSkills()[0].name).toBe("技术文档偏好")
   })
 
-  it("consumes favorite-only feedback without training preferences repeatedly", async () => {
+  it("updates an existing preference Skill and suppresses identical versions", async () => {
     const { db } = setup()
-    const job = db.createJob({
-      title: "Favorite",
-      url: "https://example.com/favorite",
+    const existing = db.createSkill("技术文档偏好", "优先提取实现细节", true)
+    const content = "优先提取实现细节与失败边界"
+    let distillCount = 0
+    const distill = async () => {
+      distillCount++
+      return {
+        skillOperations: [
+          {
+            operation: "create" as const,
+            slug: `preference-source-${distillCount}`,
+            name: `Preference source ${distillCount}`,
+            summary: "Knowledge used to exercise request-time preference review",
+            files: { "SKILL.md": `# Preference source ${distillCount}\n` },
+            changeSummary: "Created source knowledge",
+          },
+        ],
+      }
+    }
+    const reviewPreference = vi.fn(async (prompt: string) => {
+      expect(prompt).toContain(existing.id)
+      return {
+        operation: "update" as const,
+        skillId: existing.id,
+        content,
+        rationale: "补充失败边界",
+      }
+    })
+    const services = createServices(
+      db,
+      { ...model, distill, reviewPreference },
+      { materialize: async () => "test" },
+    )
+    const input = {
+      title: "Docs",
+      url: "https://docs.example.com/guide",
       content: "A sufficiently long readable page body.",
-    })
-    const [card] = db.completeJob(job.id, [
-      { title: "Favorite card", summary: "Summary", keyPoints: ["Point"], tags: [] },
-    ])
-    db.updateFeedback(card.id, { favorite: true })
-    const review = vi.fn(model.review)
-    const services = createServices(db, { ...model, review }, { materialize: async () => "test" })
+      distillRequirement: "优先提取失败边界",
+      classification: { kind: "technical-docs", family: "article", confidence: 0.9 },
+    }
+    expect((await services.distillPage(input)).preferenceReview.status).toBe("updated")
+    expect(db.listSkills()[0].versions).toHaveLength(2)
+    expect((await services.distillPage(input)).preferenceReview.status).toBe("unchanged")
+    expect(db.listSkills()[0].versions).toHaveLength(2)
+  })
 
-    expect(await services.runReview("manual")).toMatchObject({
-      status: "skipped",
-      reason: "No new preference feedback",
+  it("keeps primary distillation successful when preference review fails", async () => {
+    const { db } = setup()
+    const services = createServices(
+      db,
+      {
+        ...model,
+        async reviewPreference() {
+          throw new Error("preference unavailable")
+        },
+      },
+      { materialize: async () => "test" },
+    )
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const result = await services.distillPage({
+      title: "Docs",
+      url: "https://example.com/guide",
+      content: "A sufficiently long readable page body.",
+      distillRequirement: "优先提取失败边界",
     })
-    expect(await services.runReview("manual")).toMatchObject({
-      status: "skipped",
-      reason: "No new feedback",
+    expect(result.domainSkillChanges).toHaveLength(1)
+    expect(result.preferenceReview).toMatchObject({
+      status: "failed",
+      error: "preference unavailable",
     })
-    expect(review).not.toHaveBeenCalled()
+    expect(db.getDomainSkill("example.com", "test-knowledge")).toBeDefined()
+    report.mockRestore()
   })
 
   it("creates and then updates a domain knowledge skill", async () => {

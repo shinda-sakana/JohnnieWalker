@@ -4,8 +4,6 @@ import { useEffect, useState } from "react"
 import { DataReset } from "./data-reset"
 
 type SettingsResponse = {
-  autoReviewEnabled: boolean
-  reviewIntervalMinutes: number
   similarityThreshold: number
   topK: number
   apiKeyConfigured: boolean
@@ -30,8 +28,6 @@ const modelOptions = [
 ] as const
 
 export default function Settings() {
-  const [enabled, setEnabled] = useState(true)
-  const [minutes, setMinutes] = useState(60)
   const [similarityThreshold, setSimilarityThreshold] = useState(0.82)
   const [topK, setTopK] = useState(5)
   const [model, setModel] = useState("deepseek-v4-flash")
@@ -54,8 +50,6 @@ export default function Settings() {
         return response.json() as Promise<SettingsResponse>
       })
       .then(value => {
-        setEnabled(value.autoReviewEnabled)
-        setMinutes(value.reviewIntervalMinutes)
         setSimilarityThreshold(value.similarityThreshold)
         setTopK(value.topK)
         setModel(value.model)
@@ -78,8 +72,6 @@ export default function Settings() {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          autoReviewEnabled: enabled,
-          reviewIntervalMinutes: minutes,
           similarityThreshold,
           topK,
           model: customModel.trim() || model,
@@ -109,7 +101,7 @@ export default function Settings() {
         <div>
           <span className="eyebrow">Workspace preferences</span>
           <h1>设置</h1>
-          <p>配置模型连接与自动复盘策略。所有敏感信息仅保存在本机。</p>
+          <p>配置模型连接与知识卡片检索。所有敏感信息仅保存在本机。</p>
         </div>
         <span className={`connection-badge ${apiKeyConfigured ? "connected" : ""}`}>
           <i aria-hidden="true" />
@@ -251,44 +243,6 @@ export default function Settings() {
                 onChange={event => setTopK(Number(event.target.value))}
               />
               <small>默认 5；限制单轮交给模型比较的相似卡片数量。</small>
-            </div>
-          </section>
-
-          <section className="settings-section review-settings">
-            <header>
-              <span className="settings-index">03</span>
-              <div>
-                <h2>自动复盘</h2>
-                <p>根据用户反馈定期沉淀个性化偏好 Skill。</p>
-              </div>
-            </header>
-            <label className="toggle-row">
-              <span>
-                <strong>启用自动复盘</strong>
-                <small>服务运行期间按设定间隔检查新的反馈。</small>
-              </span>
-              <input
-                type="checkbox"
-                checked={enabled}
-                onChange={event => setEnabled(event.target.checked)}
-              />
-              <i aria-hidden="true" />
-            </label>
-            <div className="settings-field compact-field">
-              <label htmlFor="review-minutes">复盘间隔</label>
-              <div className="number-input">
-                <input
-                  id="review-minutes"
-                  type="number"
-                  min="1"
-                  max="10080"
-                  value={minutes}
-                  disabled={!enabled}
-                  onChange={event => setMinutes(Number(event.target.value))}
-                />
-                <span>分钟</span>
-              </div>
-              <small>建议保持 60 分钟以上，避免频繁生成低信号版本。</small>
             </div>
           </section>
 

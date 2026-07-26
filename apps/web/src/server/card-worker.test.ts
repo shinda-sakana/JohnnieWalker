@@ -272,7 +272,7 @@ describe("card worker", () => {
     const worker = createCardWorker({ db, model, embeddingModel: "test" })
     await worker.runOne()
     cardId = db.listCards()[0].id
-    db.updateFeedback(cardId, { favorite: true, preference: "like" })
+    db.updateFeedback(cardId, { favorite: true })
     operation = "revise"
     db.applyDomainSkillVersion({
       domain: skill.domain,
@@ -284,7 +284,7 @@ describe("card worker", () => {
       changeSummary: "revise",
     })
     await worker.runOne()
-    expect(db.listCards()[0]).toMatchObject({ title: "Second", favorite: true, preference: "like" })
+    expect(db.listCards()[0]).toMatchObject({ title: "Second", favorite: true })
     operation = "archive"
     db.applyDomainSkillVersion({
       domain: skill.domain,

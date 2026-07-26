@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import type { KnowledgeCard } from "@browser-distill/shared"
+import type { FeedbackPatch, KnowledgeCard } from "@browser-distill/shared"
 import { api } from "./src/api"
 import { captureCurrentDocument } from "./src/document-capture"
 import { extractCurrentPage } from "./src/extract"
@@ -58,7 +58,7 @@ export default function Popup() {
     }
   }
 
-  async function feedback(card: KnowledgeCard, patch: Record<string, unknown>) {
+  async function feedback(card: KnowledgeCard, patch: FeedbackPatch) {
     if (!card.id) return
     const updated = (await api.feedback(card.id, patch)).card
     setCards(current => current.map(item => (item.id === updated.id ? updated : item)))
@@ -151,28 +151,6 @@ export default function Popup() {
               onClick={() => feedback(card, { favorite: !card.favorite })}
             >
               <Icon name="favorite" />
-            </button>
-            <button
-              className={`icon-only ${card.preference === "like" ? "active" : ""}`}
-              aria-label={card.preference === "like" ? "取消点赞" : "点赞"}
-              title={card.preference === "like" ? "取消点赞" : "点赞"}
-              aria-pressed={card.preference === "like"}
-              onClick={() =>
-                feedback(card, { preference: card.preference === "like" ? null : "like" })
-              }
-            >
-              <Icon name="like" />
-            </button>
-            <button
-              className={`icon-only ${card.preference === "dislike" ? "active" : ""}`}
-              aria-label={card.preference === "dislike" ? "取消点踩" : "点踩"}
-              title={card.preference === "dislike" ? "取消点踩" : "点踩"}
-              aria-pressed={card.preference === "dislike"}
-              onClick={() =>
-                feedback(card, { preference: card.preference === "dislike" ? null : "dislike" })
-              }
-            >
-              <Icon name="dislike" />
             </button>
           </footer>
         </article>

@@ -74,12 +74,12 @@ describe("extension icon", () => {
     const sidepanel = await readFile(resolve(root, "src/sidepanel.tsx"), "utf8")
     const options = await readFile(resolve(root, "options.tsx"), "utf8")
 
-    for (const name of ["settings", "distill", "panel", "favorite", "like", "dislike"]) {
+    for (const name of ["settings", "distill", "panel", "favorite"]) {
       expect(popup).toContain(`<Icon name="${name}" />`)
     }
     expect(options).toContain('<Icon name="settings" />')
-    expect(popup.match(/aria-pressed=/g)).toHaveLength(3)
-    expect(popup.match(/title=/g)).toHaveLength(3)
+    expect(popup.match(/aria-pressed=/g)).toHaveLength(1)
+    expect(popup.match(/title=/g)).toHaveLength(1)
     expect(popup).toContain("编写文章")
     expect(popup).not.toContain("打开知识侧边栏")
     expect(popup).not.toContain("void openPanel().catch")
@@ -105,8 +105,6 @@ describe("extension icon", () => {
       distill: "ExperimentOutlined",
       panel: "LayoutOutlined",
       favorite: "StarOutlined",
-      like: "LikeOutlined",
-      dislike: "DislikeOutlined",
     } as const
 
     for (const [name, component] of Object.entries(mapping)) {

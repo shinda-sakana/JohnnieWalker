@@ -37,7 +37,7 @@ function keywordDistance(text: string, terms: string[]) {
   return matched ? 1 - matched / terms.length : undefined
 }
 
-type CardDraft = Omit<KnowledgeCard, "id" | "favorite" | "preference" | "createdAt">
+type CardDraft = Omit<KnowledgeCard, "id" | "favorite" | "createdAt">
 export type StoredCard = KnowledgeCard & { id: string }
 export type KnowledgeSkillQueueItem = {
   skillId: string
@@ -86,12 +86,6 @@ export type CardWorkerMutation =
       expectedVersionId: string
       triggerSkillId: string
     }
-type FeedbackEvent = {
-  id: number
-  cardTitle: string
-  signal: "like" | "dislike" | "favorite" | "unfavorite"
-  createdAt: number
-}
 export type SkillFiles = Record<string, string>
 export type DomainSkillVersion = {
   id: string
@@ -174,10 +168,19 @@ export type StoredWritingTaskEvent = {
   createdAt: number
 }
 
-export type WritingTaskUpdate = Partial<Pick<
-  WritingTask,
-  "status" | "research" | "draft" | "editedText" | "insertable" | "anchorConsumed" | "error" | "completedAt"
->>
+export type WritingTaskUpdate = Partial<
+  Pick<
+    WritingTask,
+    | "status"
+    | "research"
+    | "draft"
+    | "editedText"
+    | "insertable"
+    | "anchorConsumed"
+    | "error"
+    | "completedAt"
+  >
+>
 
 export function normalizeWritingPageUrl(value: string) {
   const url = new URL(value)
@@ -207,12 +210,10 @@ export class DistillDatabase {
     this.sqlite.exec(`
       CREATE TABLE IF NOT EXISTS pages (id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, content TEXT NOT NULL, description TEXT, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, page_id TEXT NOT NULL REFERENCES pages(id), status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL, completed_at INTEGER);
-      CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id), title TEXT NOT NULL, summary TEXT NOT NULL, key_points TEXT NOT NULL, tags TEXT NOT NULL, source_context TEXT, favorite INTEGER NOT NULL DEFAULT 0, preference TEXT, created_at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS feedback_events (id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT NOT NULL REFERENCES cards(id), card_title TEXT NOT NULL, signal TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, job_id TEXT REFERENCES jobs(id), title TEXT NOT NULL, summary TEXT NOT NULL, key_points TEXT NOT NULL, tags TEXT NOT NULL, source_context TEXT, favorite INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS skills (id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL, active_version_id TEXT, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS skill_versions (id TEXT PRIMARY KEY, skill_id TEXT NOT NULL REFERENCES skills(id), content TEXT NOT NULL, rationale TEXT NOT NULL, created_at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, trigger TEXT NOT NULL, status TEXT NOT NULL, feedback_after INTEGER NOT NULL, feedback_through INTEGER NOT NULL, error TEXT, created_at INTEGER NOT NULL, completed_at INTEGER);
-      CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), auto_review_enabled INTEGER NOT NULL, review_interval_minutes INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), card_similarity_threshold REAL NOT NULL DEFAULT 0.82, card_similarity_top_k INTEGER NOT NULL DEFAULT 5);
       CREATE TABLE IF NOT EXISTS domain_skills (id TEXT PRIMARY KEY, domain TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, summary TEXT NOT NULL, current_version_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(domain,slug));
       CREATE TABLE IF NOT EXISTS domain_skill_versions (id TEXT PRIMARY KEY, skill_id TEXT NOT NULL REFERENCES domain_skills(id), parent_version_id TEXT, files_json TEXT NOT NULL, content_hash TEXT NOT NULL, source_url TEXT NOT NULL, change_summary TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS domain_distill_runs (id TEXT PRIMARY KEY, domain TEXT NOT NULL, source_url TEXT NOT NULL, decisions_json TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -271,12 +272,11 @@ export class DistillDatabase {
         files_json TEXT NOT NULL,
         PRIMARY KEY(task_id,skill_id,version_id)
       );
-      INSERT OR IGNORE INTO settings (id,auto_review_enabled,review_interval_minutes) VALUES (1, 1, 60);
+      INSERT OR IGNORE INTO settings (id) VALUES (1);
     `)
     this.ensureColumn("cards", "current_version_id", "TEXT")
     this.ensureColumn("cards", "archived_at", "INTEGER")
-    this.ensureColumn("settings", "card_similarity_threshold", "REAL NOT NULL DEFAULT 0.82")
-    this.ensureColumn("settings", "card_similarity_top_k", "INTEGER NOT NULL DEFAULT 5")
+    this.migrateFeedbackSchema()
     this.sqlite.exec(`
       CREATE TABLE IF NOT EXISTS knowledge_card_versions (
         id TEXT PRIMARY KEY,
@@ -339,6 +339,48 @@ export class DistillDatabase {
       this.sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
   }
 
+  private migrateFeedbackSchema() {
+    const cardColumns = this.sqlite.pragma("table_info(cards)") as Array<{ name: string }>
+    const settingsColumns = this.sqlite.pragma("table_info(settings)") as Array<{ name: string }>
+    const hasPreference = cardColumns.some(column => column.name === "preference")
+    const hasReviewSettings = settingsColumns.some(column => column.name === "auto_review_enabled")
+    this.sqlite.pragma("foreign_keys = OFF")
+    try {
+      this.sqlite.transaction(() => {
+        this.sqlite.exec("DROP TABLE IF EXISTS feedback_events; DROP TABLE IF EXISTS reviews;")
+        if (hasPreference)
+          this.sqlite.exec(`
+            CREATE TABLE cards_without_preference (
+              id TEXT PRIMARY KEY, job_id TEXT REFERENCES jobs(id), title TEXT NOT NULL,
+              summary TEXT NOT NULL, key_points TEXT NOT NULL, tags TEXT NOT NULL,
+              source_context TEXT, favorite INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL, current_version_id TEXT, archived_at INTEGER
+            );
+            INSERT INTO cards_without_preference
+              SELECT id,job_id,title,summary,key_points,tags,source_context,favorite,created_at,current_version_id,archived_at FROM cards;
+            DROP TABLE cards;
+            ALTER TABLE cards_without_preference RENAME TO cards;
+          `)
+        if (hasReviewSettings)
+          this.sqlite.exec(`
+            CREATE TABLE settings_without_review (
+              id INTEGER PRIMARY KEY CHECK(id=1),
+              card_similarity_threshold REAL NOT NULL DEFAULT 0.82,
+              card_similarity_top_k INTEGER NOT NULL DEFAULT 5
+            );
+            INSERT INTO settings_without_review
+              SELECT id,card_similarity_threshold,card_similarity_top_k FROM settings;
+            DROP TABLE settings;
+            ALTER TABLE settings_without_review RENAME TO settings;
+          `)
+      })()
+    } finally {
+      this.sqlite.pragma("foreign_keys = ON")
+    }
+    const violations = this.sqlite.pragma("foreign_key_check") as unknown[]
+    if (violations.length) throw new Error("Feedback schema migration violated foreign keys")
+  }
+
   private migrateNullableCardJobId() {
     const job = (
       this.sqlite.pragma("table_info(cards)") as Array<{ name: string; notnull: number }>
@@ -351,10 +393,10 @@ export class DistillDatabase {
           CREATE TABLE cards_nullable_job (
             id TEXT PRIMARY KEY, job_id TEXT REFERENCES jobs(id), title TEXT NOT NULL,
             summary TEXT NOT NULL, key_points TEXT NOT NULL, tags TEXT NOT NULL,
-            source_context TEXT, favorite INTEGER NOT NULL DEFAULT 0, preference TEXT,
+            source_context TEXT, favorite INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL, current_version_id TEXT, archived_at INTEGER
           );
-          INSERT INTO cards_nullable_job SELECT id,job_id,title,summary,key_points,tags,source_context,favorite,preference,created_at,current_version_id,archived_at FROM cards;
+          INSERT INTO cards_nullable_job SELECT id,job_id,title,summary,key_points,tags,source_context,favorite,created_at,current_version_id,archived_at FROM cards;
           DROP TABLE cards;
           ALTER TABLE cards_nullable_job RENAME TO cards;
         `)
@@ -433,7 +475,6 @@ export class DistillDatabase {
       ...draft,
       id: randomUUID(),
       favorite: false,
-      preference: null,
       createdAt: new Date().toISOString(),
     }))
     this.sqlite.transaction(() => {
@@ -490,7 +531,6 @@ export class DistillDatabase {
           ? (row.source_context ?? undefined)
           : (row.version_source_context ?? undefined),
       favorite: Boolean(row.favorite),
-      preference: row.preference,
       createdAt: new Date(row.created_at).toISOString(),
     }))
   }
@@ -621,36 +661,14 @@ export class DistillDatabase {
   updateFeedback(cardId: string, patch: FeedbackPatch) {
     const row = this.sqlite.prepare("SELECT * FROM cards WHERE id=?").get(cardId) as any
     if (!row) throw new Error("Card not found")
-    const favorite = patch.favorite ?? Boolean(row.favorite),
-      preference = patch.preference === undefined ? row.preference : patch.preference
-    const events: string[] = []
-    if (patch.preference !== undefined && patch.preference !== row.preference && patch.preference)
-      events.push(patch.preference)
-    if (patch.favorite !== undefined && Number(patch.favorite) !== row.favorite)
-      events.push(patch.favorite ? "favorite" : "unfavorite")
-    this.sqlite.transaction(() => {
-      this.sqlite
-        .prepare("UPDATE cards SET favorite=?, preference=? WHERE id=?")
-        .run(favorite ? 1 : 0, preference, cardId)
-      const stmt = this.sqlite.prepare(
-        "INSERT INTO feedback_events (card_id,card_title,signal,created_at) VALUES (?,?,?,?)",
-      )
-      for (const signal of events) stmt.run(cardId, row.title, signal, Date.now())
-    })()
+    this.sqlite
+      .prepare("UPDATE cards SET favorite=? WHERE id=?")
+      .run(patch.favorite ? 1 : 0, cardId)
     return this.listCards().find(card => card.id === cardId)!
-  }
-  getFeedbackSince(id: number): FeedbackEvent[] {
-    return this.sqlite
-      .prepare(
-        "SELECT id, card_title cardTitle, signal, created_at createdAt FROM feedback_events WHERE id>? ORDER BY id",
-      )
-      .all(id) as FeedbackEvent[]
   }
   getSettings(): Settings {
     const r = this.sqlite.prepare("SELECT * FROM settings WHERE id=1").get() as any
     return {
-      autoReviewEnabled: Boolean(r.auto_review_enabled),
-      reviewIntervalMinutes: r.review_interval_minutes,
       similarityThreshold: r.card_similarity_threshold,
       topK: r.card_similarity_top_k,
     }
@@ -658,14 +676,9 @@ export class DistillDatabase {
   updateSettings(settings: Settings) {
     this.sqlite
       .prepare(
-        "UPDATE settings SET auto_review_enabled=?, review_interval_minutes=?, card_similarity_threshold=?, card_similarity_top_k=? WHERE id=1",
+        "UPDATE settings SET card_similarity_threshold=?, card_similarity_top_k=? WHERE id=1",
       )
-      .run(
-        settings.autoReviewEnabled ? 1 : 0,
-        settings.reviewIntervalMinutes,
-        settings.similarityThreshold,
-        settings.topK,
-      )
+      .run(settings.similarityThreshold, settings.topK)
     return settings
   }
 
@@ -698,34 +711,42 @@ export class DistillDatabase {
     const now = Date.now()
     const research: WritingResearch = { calls: [], sources: [] }
     this.sqlite.transaction(() => {
-      this.sqlite.prepare(`
+      this.sqlite
+        .prepare(
+          `
         INSERT INTO writing_tasks (
           id,page_url,normalized_page_url,page_title,originating_tab_id,requirement,status,
           anchor_json,document_context_json,research_json,draft,edited_text,insertable,
           anchor_consumed,created_at,updated_at
         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-      `).run(
-        id,
-        parsed.pageUrl,
-        normalizeWritingPageUrl(parsed.pageUrl),
-        parsed.pageTitle,
-        parsed.originatingTabId,
-        parsed.requirement,
-        "preparing",
-        JSON.stringify(parsed.anchor),
-        JSON.stringify(parsed.documentContext),
-        JSON.stringify(research),
-        "",
-        "",
-        0,
-        0,
-        now,
-        now,
-      )
-      this.sqlite.prepare(`
+      `,
+        )
+        .run(
+          id,
+          parsed.pageUrl,
+          normalizeWritingPageUrl(parsed.pageUrl),
+          parsed.pageTitle,
+          parsed.originatingTabId,
+          parsed.requirement,
+          "preparing",
+          JSON.stringify(parsed.anchor),
+          JSON.stringify(parsed.documentContext),
+          JSON.stringify(research),
+          "",
+          "",
+          0,
+          0,
+          now,
+          now,
+        )
+      this.sqlite
+        .prepare(
+          `
         INSERT INTO writing_task_attempts (id,task_id,attempt_number,status,created_at)
         VALUES (?,?,?,?,?)
-      `).run(randomUUID(), id, 1, "preparing", now)
+      `,
+        )
+        .run(randomUUID(), id, 1, "preparing", now)
     })()
     return this.getWritingTask(id)!
   }
@@ -735,7 +756,9 @@ export class DistillDatabase {
     return row ? this.mapWritingTask(row) : undefined
   }
 
-  listWritingTasks(filters: { url?: string; status?: WritingTaskStatus; limit?: number; before?: number } = {}) {
+  listWritingTasks(
+    filters: { url?: string; status?: WritingTaskStatus; limit?: number; before?: number } = {},
+  ) {
     const clauses: string[] = []
     const values: unknown[] = []
     if (filters.url) {
@@ -752,16 +775,22 @@ export class DistillDatabase {
     }
     values.push(Math.min(Math.max(filters.limit ?? 100, 1), 500))
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""
-    return (this.sqlite.prepare(
-      `SELECT * FROM writing_tasks ${where} ORDER BY created_at DESC,id DESC LIMIT ?`,
-    ).all(...values) as any[]).map(row => this.mapWritingTask(row))
+    return (
+      this.sqlite
+        .prepare(`SELECT * FROM writing_tasks ${where} ORDER BY created_at DESC,id DESC LIMIT ?`)
+        .all(...values) as any[]
+    ).map(row => this.mapWritingTask(row))
   }
 
   countActiveWritingTasksForTab(tabId: number) {
-    const row = this.sqlite.prepare(`
+    const row = this.sqlite
+      .prepare(
+        `
       SELECT COUNT(*) count FROM writing_tasks
       WHERE originating_tab_id=? AND status IN ('preparing','researching','generating')
-    `).get(tabId) as { count: number }
+    `,
+      )
+      .get(tabId) as { count: number }
     return row.count
   }
 
@@ -776,21 +805,25 @@ export class DistillDatabase {
       updatedAt: Date.now(),
     })
     this.sqlite.transaction(() => {
-      this.sqlite.prepare(`
+      this.sqlite
+        .prepare(
+          `
         UPDATE writing_tasks SET status=?,research_json=?,draft=?,edited_text=?,insertable=?,
           anchor_consumed=?,error=?,updated_at=?,completed_at=? WHERE id=?
-      `).run(
-        updated.status,
-        JSON.stringify(updated.research),
-        updated.draft,
-        updated.editedText,
-        updated.insertable ? 1 : 0,
-        updated.anchorConsumed ? 1 : 0,
-        updated.error ?? null,
-        updated.updatedAt,
-        updated.completedAt ?? null,
-        id,
-      )
+      `,
+        )
+        .run(
+          updated.status,
+          JSON.stringify(updated.research),
+          updated.draft,
+          updated.editedText,
+          updated.insertable ? 1 : 0,
+          updated.anchorConsumed ? 1 : 0,
+          updated.error ?? null,
+          updated.updatedAt,
+          updated.completedAt ?? null,
+          id,
+        )
       this.sqlite.prepare("DELETE FROM writing_task_sources WHERE task_id=?").run(id)
       const insert = this.sqlite.prepare(`
         INSERT INTO writing_task_sources (task_id,skill_id,version_id,name,files_json)
@@ -799,10 +832,14 @@ export class DistillDatabase {
       for (const source of updated.research.sources) {
         insert.run(id, source.skillId, source.versionId, source.name, JSON.stringify(source.files))
       }
-      this.sqlite.prepare(`
+      this.sqlite
+        .prepare(
+          `
         UPDATE writing_task_attempts SET status=?,error=?,completed_at=?
         WHERE task_id=? AND attempt_number=(SELECT MAX(attempt_number) FROM writing_task_attempts WHERE task_id=?)
-      `).run(updated.status, updated.error ?? null, updated.completedAt ?? null, id, id)
+      `,
+        )
+        .run(updated.status, updated.error ?? null, updated.completedAt ?? null, id, id)
     })()
     return this.getWritingTask(id)!
   }
@@ -813,16 +850,26 @@ export class DistillDatabase {
   ): StoredWritingTaskEvent {
     if (!this.getWritingTask(taskId)) throw new Error("Writing task not found")
     const now = Date.now()
-    this.sqlite.prepare(`
+    this.sqlite
+      .prepare(
+        `
       INSERT INTO writing_task_events (task_id,sequence,event_json,created_at) VALUES (?,?,?,?)
-    `).run(taskId, input.sequence, JSON.stringify(input.event), now)
+    `,
+      )
+      .run(taskId, input.sequence, JSON.stringify(input.event), now)
     return { taskId, sequence: input.sequence, event: input.event, createdAt: now }
   }
 
   listWritingTaskEvents(taskId: string, afterSequence = 0): StoredWritingTaskEvent[] {
-    return (this.sqlite.prepare(`
+    return (
+      this.sqlite
+        .prepare(
+          `
       SELECT * FROM writing_task_events WHERE task_id=? AND sequence>? ORDER BY sequence
-    `).all(taskId, afterSequence) as any[]).map(row => ({
+    `,
+        )
+        .all(taskId, afterSequence) as any[]
+    ).map(row => ({
       taskId: row.task_id,
       sequence: row.sequence,
       event: JSON.parse(row.event_json) as WritingTaskEvent,
@@ -842,14 +889,22 @@ export class DistillDatabase {
     const now = Date.now()
     const message = "Writing task interrupted by service restart"
     return this.sqlite.transaction(() => {
-      const result = this.sqlite.prepare(`
+      const result = this.sqlite
+        .prepare(
+          `
         UPDATE writing_tasks SET status='failed',insertable=0,error=?,updated_at=?,completed_at=?
         WHERE status IN ('preparing','researching','generating')
-      `).run(message, now, now)
-      this.sqlite.prepare(`
+      `,
+        )
+        .run(message, now, now)
+      this.sqlite
+        .prepare(
+          `
         UPDATE writing_task_attempts SET status='failed',error=?,completed_at=?
         WHERE status IN ('preparing','researching','generating')
-      `).run(message, now)
+      `,
+        )
+        .run(message, now)
       return result.changes
     })()
   }
@@ -862,17 +917,29 @@ export class DistillDatabase {
     }
     const now = Date.now()
     this.sqlite.transaction(() => {
-      this.sqlite.prepare(`
+      this.sqlite
+        .prepare(
+          `
         UPDATE writing_tasks SET status='preparing',research_json=?,draft='',edited_text='',
           insertable=0,anchor_consumed=0,error=NULL,updated_at=?,completed_at=NULL WHERE id=?
-      `).run(JSON.stringify({ calls: [], sources: [] }), now, id)
-      const row = this.sqlite.prepare(`
+      `,
+        )
+        .run(JSON.stringify({ calls: [], sources: [] }), now, id)
+      const row = this.sqlite
+        .prepare(
+          `
         SELECT COALESCE(MAX(attempt_number),0)+1 next FROM writing_task_attempts WHERE task_id=?
-      `).get(id) as { next: number }
-      this.sqlite.prepare(`
+      `,
+        )
+        .get(id) as { next: number }
+      this.sqlite
+        .prepare(
+          `
         INSERT INTO writing_task_attempts (id,task_id,attempt_number,status,created_at)
         VALUES (?,?,?,?,?)
-      `).run(randomUUID(), id, row.next, "preparing", now)
+      `,
+        )
+        .run(randomUUID(), id, row.next, "preparing", now)
       this.sqlite.prepare("DELETE FROM writing_task_sources WHERE task_id=?").run(id)
     })()
     return this.getWritingTask(id)!
@@ -901,11 +968,9 @@ export class DistillDatabase {
         "knowledge_embedding_metadata",
         "knowledge_vector_config",
         "knowledge_card_skill_sources",
-        "feedback_events",
         "knowledge_card_versions",
         "cards",
         "knowledge_skill_queue",
-        "reviews",
         "skill_versions",
         "skills",
         "domain_distill_runs",
@@ -1227,6 +1292,10 @@ export class DistillDatabase {
     return this.listSkills().find(s => s.id === id)!
   }
   addSkillVersion(skillId: string, content: string, rationale: string) {
+    const skill = this.listSkills().find(item => item.id === skillId)
+    if (!skill) throw new Error("Skill not found")
+    const active = skill.versions.find(version => version.id === skill.activeVersionId)
+    if (active?.content === content) return { changed: false, versionId: active.id }
     const id = randomUUID()
     this.sqlite.transaction(() => {
       this.sqlite
@@ -1234,7 +1303,7 @@ export class DistillDatabase {
         .run(id, skillId, content, rationale, Date.now())
       this.sqlite.prepare("UPDATE skills SET active_version_id=? WHERE id=?").run(id, skillId)
     })()
-    return id
+    return { changed: true, versionId: id }
   }
   setSkillEnabled(id: string, enabled: boolean) {
     this.sqlite.prepare("UPDATE skills SET enabled=? WHERE id=?").run(enabled ? 1 : 0, id)
@@ -1263,36 +1332,11 @@ export class DistillDatabase {
     return this.listSkills()
       .filter(s => s.enabled)
       .map(s => ({
+        id: s.id,
         name: s.name,
         content: s.versions.find(v => v.id === s.activeVersionId)?.content ?? "",
       }))
   }
-  lastSuccessfulFeedbackId() {
-    const r = this.sqlite
-      .prepare(
-        "SELECT MAX(feedback_through) value FROM reviews WHERE status IN ('succeeded','skipped')",
-      )
-      .get() as any
-    return r.value ?? 0
-  }
-  createReview(trigger: "manual" | "scheduled", after: number, through: number) {
-    const id = randomUUID()
-    this.sqlite
-      .prepare(
-        "INSERT INTO reviews (id,trigger,status,feedback_after,feedback_through,created_at) VALUES (?,?,?,?,?,?)",
-      )
-      .run(id, trigger, "running", after, through, Date.now())
-    return id
-  }
-  finishReview(id: string, status: "succeeded" | "skipped" | "failed", error?: string) {
-    this.sqlite
-      .prepare("UPDATE reviews SET status=?,error=?,completed_at=? WHERE id=?")
-      .run(status, error ?? null, Date.now(), id)
-  }
-  listReviews() {
-    return this.sqlite.prepare("SELECT * FROM reviews ORDER BY created_at DESC").all()
-  }
-
   private mapDomainVersion(row: any): DomainSkillVersion {
     return {
       id: row.id,

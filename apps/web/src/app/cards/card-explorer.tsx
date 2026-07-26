@@ -11,23 +11,17 @@ type Card = {
   keyPoints: string[]
   tags: string[]
   favorite: boolean
-  preference: "like" | "dislike" | null
   versions: Array<{ id: string; changeReason: string; createdAt: string }>
   sources: Array<{ skillId: string; skillVersionId: string; name: string; domain: string }>
 }
-type Filter = "all" | "favorites" | "liked" | "disliked"
+type Filter = "all" | "favorites"
 type CardSnapshot = {
   queue: { total: number; pending: number; processing: number; retryWait: number }
   currentSkill: { id: string; name: string } | null
 }
 
-export function filterCards<T extends Pick<Card, "favorite" | "preference">>(
-  cards: T[],
-  filter: Filter,
-) {
+export function filterCards<T extends Pick<Card, "favorite">>(cards: T[], filter: Filter) {
   if (filter === "favorites") return cards.filter(card => card.favorite)
-  if (filter === "liked") return cards.filter(card => card.preference === "like")
-  if (filter === "disliked") return cards.filter(card => card.preference === "dislike")
   return cards
 }
 
@@ -124,10 +118,7 @@ export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
     return () => source.close()
   }, [])
 
-  async function feedback(
-    card: Card,
-    patch: { favorite?: boolean; preference?: Card["preference"] },
-  ) {
+  async function feedback(card: Card, patch: { favorite: boolean }) {
     setError("")
     const response = await fetch(`/api/cards/${card.id}/feedback`, {
       method: "PATCH",
@@ -147,13 +138,13 @@ export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
     <>
       <div className="card-toolbar">
         <div className="card-filters">
-          {(["all", "favorites", "liked", "disliked"] as Filter[]).map(value => (
+          {(["all", "favorites"] as Filter[]).map(value => (
             <button
               className={filter === value ? "active" : ""}
               onClick={() => setFilter(value)}
               key={value}
             >
-              {{ all: "全部", favorites: "已收藏", liked: "点赞", disliked: "点踩" }[value]}
+              {{ all: "全部", favorites: "已收藏" }[value]}
             </button>
           ))}
         </div>
@@ -201,32 +192,6 @@ export function CardExplorer({ initialCards }: { initialCards: Card[] }) {
                         </section>
                       )}
                       <div className="card-feedback">
-                        <button
-                          className={`icon-only ${card.preference === "like" ? "active" : ""}`}
-                          aria-label={card.preference === "like" ? "取消点赞" : "点赞"}
-                          title={card.preference === "like" ? "取消点赞" : "点赞"}
-                          aria-pressed={card.preference === "like"}
-                          onClick={() =>
-                            feedback(card, {
-                              preference: card.preference === "like" ? null : "like",
-                            })
-                          }
-                        >
-                          <Icon name="like" />
-                        </button>
-                        <button
-                          className={`icon-only ${card.preference === "dislike" ? "active danger" : ""}`}
-                          aria-label={card.preference === "dislike" ? "取消点踩" : "点踩"}
-                          title={card.preference === "dislike" ? "取消点踩" : "点踩"}
-                          aria-pressed={card.preference === "dislike"}
-                          onClick={() =>
-                            feedback(card, {
-                              preference: card.preference === "dislike" ? null : "dislike",
-                            })
-                          }
-                        >
-                          <Icon name="dislike" />
-                        </button>
                         <button
                           className={`icon-only ${card.favorite ? "active" : ""}`}
                           aria-label={card.favorite ? "取消收藏" : "收藏"}

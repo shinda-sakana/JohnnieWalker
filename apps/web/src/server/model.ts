@@ -6,7 +6,7 @@ import {
   completionCandidatesSchema,
   domainDistillResultSchema,
   cardReconciliationResultSchema,
-  reviewResultSchema,
+  preferenceReviewResultSchema,
   type CompletionCandidateBatch,
 } from "@browser-distill/shared"
 import type { ModelGateway } from "./services"
@@ -55,9 +55,7 @@ function normalizeDistillOutput(value: unknown) {
         ...(!operation.changeSummary
           ? {
               changeSummary:
-                kind === "create"
-                  ? `Created ${name || "skill"}`
-                  : `Updated ${name || "skill"}`,
+                kind === "create" ? `Created ${name || "skill"}` : `Updated ${name || "skill"}`,
             }
           : {}),
       }
@@ -84,10 +82,7 @@ export function createDeepSeekGateway(
   embedMany(values: string[]): Promise<number[][]>
   retrievalTerms(text: string): Promise<string[]>
   completionTerms(prompt: string, signal?: AbortSignal): Promise<string[]>
-  complete(
-    prompt: string,
-    toolbox: CompletionSkillToolbox,
-  ): Promise<CompletionCandidateBatch>
+  complete(prompt: string, toolbox: CompletionSkillToolbox): Promise<CompletionCandidateBatch>
   streamSeed(prompt: string, signal?: AbortSignal): AsyncIterable<string>
   streamCandidate(prompt: string, signal?: AbortSignal): AsyncIterable<string>
 } {
@@ -170,13 +165,20 @@ export function createDeepSeekGateway(
         abortSignal: signal,
         maxRetries: 0,
       })
-      const terms = result.output && typeof result.output === "object" && Array.isArray((result.output as any).terms)
-        ? (result.output as any).terms as unknown[]
-        : []
-      const values = [...new Set(terms
-        .filter((term): term is string => typeof term === "string")
-        .map(term => term.trim())
-        .filter(term => term.length > 0 && term.length <= 100))].slice(0, 6)
+      const terms =
+        result.output &&
+        typeof result.output === "object" &&
+        Array.isArray((result.output as any).terms)
+          ? ((result.output as any).terms as unknown[])
+          : []
+      const values = [
+        ...new Set(
+          terms
+            .filter((term): term is string => typeof term === "string")
+            .map(term => term.trim())
+            .filter(term => term.length > 0 && term.length <= 100),
+        ),
+      ].slice(0, 6)
       return values
     },
     async complete(prompt, toolbox: CompletionSkillToolbox) {
@@ -242,11 +244,11 @@ export function createDeepSeekGateway(
         return candidate
       }
     },
-    async review(prompt) {
+    async reviewPreference(prompt) {
       requireKey()
       return generateJson(
-        `${prompt}\n\nReturn only JSON with this exact shape: {"skillName":"...","content":"...","rationale":"..."}.`,
-        value => reviewResultSchema.parse(value),
+        `${prompt}\n\nReturn only strict JSON using exactly one shape: {"operation":"create","name":"...","content":"...","rationale":"..."}; {"operation":"update","skillId":"...","content":"...","rationale":"..."}; or {"operation":"unchanged","rationale":"..."}.`,
+        value => preferenceReviewResultSchema.parse(value),
       )
     },
     async reconcile(prompt) {

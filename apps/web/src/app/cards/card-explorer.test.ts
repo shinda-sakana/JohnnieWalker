@@ -3,16 +3,14 @@ import { readFileSync } from "node:fs"
 import { filterCards, groupCardsByUpdate, latestCardUpdate, toggleExpanded } from "./card-explorer"
 
 const cards = [
-  { id: "one", favorite: true, preference: "like" as const },
-  { id: "two", favorite: false, preference: "dislike" as const },
-  { id: "three", favorite: false, preference: null },
+  { id: "one", favorite: true },
+  { id: "two", favorite: false },
+  { id: "three", favorite: false },
 ]
 
 describe("card explorer state", () => {
   it("filters cards without changing their stable IDs", () => {
     expect(filterCards(cards, "favorites").map(card => card.id)).toEqual(["one"])
-    expect(filterCards(cards, "liked").map(card => card.id)).toEqual(["one"])
-    expect(filterCards(cards, "disliked").map(card => card.id)).toEqual(["two"])
   })
 
   it("keeps expanded card identity independent from refreshed card objects", () => {
@@ -81,14 +79,12 @@ describe("card explorer state", () => {
         {
           id: "favorite",
           favorite: true,
-          preference: null,
           createdAt: new Date(2026, 6, 22, 10).toISOString(),
           versions: [],
         },
         {
           id: "ordinary",
           favorite: false,
-          preference: null,
           createdAt: new Date(2026, 6, 21, 10).toISOString(),
           versions: [],
         },
@@ -110,16 +106,14 @@ describe("card explorer state", () => {
     expect(source).toContain("toggleExpanded(current, card.id)")
   })
 
-  it("renders favorite and preference feedback as accessible icon-only controls", () => {
+  it("renders favorite feedback as an accessible icon-only control", () => {
     const source = readFileSync(new URL("./card-explorer.tsx", import.meta.url), "utf8")
 
-    for (const name of ["favorite", "like", "dislike"]) {
-      expect(source).toContain(`<Icon name="${name}" />`)
-    }
+    expect(source).toContain('<Icon name="favorite" />')
+    expect(source).not.toContain('<Icon name="like" />')
+    expect(source).not.toContain('<Icon name="dislike" />')
     expect(source).toContain("aria-pressed={card.favorite}")
-    expect(source).toContain('aria-pressed={card.preference === "like"}')
-    expect(source).toContain('aria-pressed={card.preference === "dislike"}')
-    expect(source.match(/aria-label=/g)).toHaveLength(3)
-    expect(source.match(/title=/g)).toHaveLength(3)
+    expect(source.match(/aria-label=/g)).toHaveLength(1)
+    expect(source.match(/title=/g)).toHaveLength(1)
   })
 })
