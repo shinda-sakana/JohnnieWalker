@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const {
   agentGenerate,
   agentSettings,
-  candidateOutput,
   embedMany,
   embeddingModel,
   generateText,
@@ -11,7 +10,6 @@ const {
 } = vi.hoisted(() => ({
   agentGenerate: vi.fn(),
   agentSettings: { current: undefined as any },
-  candidateOutput: { type: "object" },
   embedMany: vi.fn(),
   embeddingModel: {},
   generateText: vi.fn(),
@@ -22,7 +20,7 @@ vi.mock("ai", () => ({
   embedMany,
   generateText,
   isStepCount: (count: number) => ({ kind: "step-count", count }),
-  Output: { json: () => jsonOutput, object: () => candidateOutput },
+  Output: { json: () => jsonOutput },
   tool: (definition: unknown) => definition,
   ToolLoopAgent: class {
     constructor(settings: unknown) {
@@ -82,7 +80,7 @@ describe("DeepSeek model gateway", () => {
       suffix =>
         `团队应先确认关键假设和验收边界，再安排覆盖主要路径的回归测试，同时记录风险、负责人和明确的完成时间。${suffix}`,
     )
-    agentGenerate.mockResolvedValue({ output: { candidates } })
+    agentGenerate.mockResolvedValue({ text: JSON.stringify({ candidates }) })
     const toolbox = {
       listKnowledgeSkills: vi.fn(() => []),
       readKnowledgeSkillFile: vi.fn(() => ({ ok: false as const, error: "not found" })),
@@ -93,7 +91,8 @@ describe("DeepSeek model gateway", () => {
     )
     expect(agentSettings.current.toolChoice).toBe("auto")
     expect(agentSettings.current.stopWhen).toEqual({ kind: "step-count", count: 4 })
-    expect(agentSettings.current.output).toBe(candidateOutput)
+    expect(agentSettings.current).not.toHaveProperty("output")
+    expect(agentSettings.current.instructions).toContain('{"candidates":["..."]}')
     expect(Object.keys(agentSettings.current.tools)).toEqual([
       "listKnowledgeSkills",
       "readKnowledgeSkillFile",

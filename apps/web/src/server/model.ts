@@ -148,7 +148,7 @@ export function createDeepSeekGateway(
       const agent = new ToolLoopAgent({
         model,
         instructions:
-          "Generate document continuations. Knowledge Skills are optional; read only files needed for this caret context.",
+          'Generate document continuations. Knowledge Skills are optional; read only files needed for this caret context. Return only strict JSON with top-level shape {"candidates":["..."]}; do not use Markdown fences or explanatory text.',
         tools: {
           listKnowledgeSkills: tool({
             description: "List all current Knowledge Skills without loading their files.",
@@ -164,10 +164,9 @@ export function createDeepSeekGateway(
         },
         toolChoice: "auto",
         stopWhen: isStepCount(4),
-        output: Output.object({ schema: completionCandidatesSchema }),
       })
       const result = await agent.generate({ prompt })
-      return completionCandidatesSchema.parse(result.output)
+      return completionCandidatesSchema.parse(JSON.parse(result.text))
     },
     async distill(prompt) {
       requireKey()
