@@ -7,6 +7,15 @@ const maxLineBytes = 64 * 1024
 const textPrefix = /^\s*\{\s*"text"\s*:\s*"/u
 const encoder = new TextEncoder()
 
+function encodedLength(buffer: string, segment: string): number {
+  const separatelyEncoded = encoder.encode(buffer).byteLength + encoder.encode(segment).byteLength
+  const bufferEnd = buffer.charCodeAt(buffer.length - 1)
+  const segmentStart = segment.charCodeAt(0)
+  return bufferEnd >= 0xd800 && bufferEnd <= 0xdbff && segmentStart >= 0xdc00 && segmentStart <= 0xdfff
+    ? separatelyEncoded - 2
+    : separatelyEncoded
+}
+
 function previewText(line: string): string | undefined {
   const prefix = textPrefix.exec(line)?.[0]
   if (!prefix) return undefined
@@ -20,7 +29,7 @@ function previewText(line: string): string | undefined {
       const next = raw.charCodeAt(index + 1)
       const code = raw.charCodeAt(index)
       if (code >= 0xd800 && code <= 0xdbff) {
-        if (next < 0xdc00 || next > 0xdfff) return text
+        if (index + 1 >= raw.length || next < 0xdc00 || next > 0xdfff) return text
         text += character + raw[++index]
       } else {
         text += character
@@ -80,7 +89,7 @@ export async function* parseExpansionJsonl(chunks: AsyncIterable<string>): Async
 
       if (discardingOversizedLine) {
         if (hasNewline) discardingOversizedLine = false
-      } else if (encoder.encode(buffer).byteLength + encoder.encode(segment).byteLength > maxLineBytes) {
+      } else if (encodedLength(buffer, segment) > maxLineBytes) {
         yield { type: "candidate-error", candidateIndex, message: "Expansion line exceeds 64 KiB" }
         candidateIndex++
         buffer = ""

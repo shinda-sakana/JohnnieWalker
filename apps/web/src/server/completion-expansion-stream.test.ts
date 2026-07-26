@@ -82,4 +82,34 @@ describe("completion expansion JSONL parser", () => {
       { type: "terminal", candidateIndex: 1, text: "next" },
     ])
   })
+
+  it("parses literal astral Unicode split between its surrogate halves", async () => {
+    const emoji = "😃"
+    const events = []
+    for await (const event of parseExpansionJsonl(chunks([`{"text":"split ${emoji.slice(0, 1)}`, `${emoji.slice(1)} safely"}\n`]))) {
+      events.push(event)
+    }
+
+    expect(events).toEqual([
+      { type: "preview", candidateIndex: 0, text: "split " },
+      { type: "terminal", candidateIndex: 0, text: "split 😃 safely" },
+    ])
+  })
+
+  it("accepts an exact 64 KiB line when an astral character is split across chunks", async () => {
+    const emoji = "😃"
+    const text = `${"a".repeat(65_521)}${emoji}`
+    expect(new TextEncoder().encode(`{"text":"${text}"}`).byteLength).toBe(64 * 1024)
+    const events = []
+    for await (const event of parseExpansionJsonl(chunks([
+      `{"text":"${"a".repeat(65_521)}${emoji.slice(0, 1)}`,
+      `${emoji.slice(1)}"}\n`,
+    ]))) {
+      events.push(event)
+    }
+
+    expect(events).toHaveLength(2)
+    expect(events[0]).toMatchObject({ type: "preview", candidateIndex: 0 })
+    expect(events[1]).toEqual({ type: "terminal", candidateIndex: 0, text })
+  })
 })

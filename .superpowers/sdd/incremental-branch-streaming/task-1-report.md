@@ -27,3 +27,20 @@ Complete.
 ## Concerns
 
 None for this isolated parser task.
+
+## Fix round 1
+
+### Root cause and fix
+
+Separate UTF-8 encoding of adjacent chunks counted a high and low surrogate as two replacement characters. The cap calculation now corrects that pair to its combined UTF-8 length, and preview extraction waits for the low surrogate rather than exposing an incomplete literal character.
+
+### Coverage added
+
+- Literal astral Unicode split exactly between its surrogate halves.
+- An exact 64 KiB JSONL line with that same split boundary.
+
+### Commands and output
+
+- `pnpm --filter @browser-distill/web test -- completion-expansion-stream.test.ts` — `1 passed`, `8 passed`.
+- `pnpm --filter @browser-distill/web typecheck` — exit code `0`.
+- `git diff --check` — exit code `0`.
