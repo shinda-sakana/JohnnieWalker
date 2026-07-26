@@ -19,6 +19,7 @@ import { resolveEditorAdapter } from "./site-adapters"
 import { createStreamingTrieAssembler } from "./streaming-trie"
 import { copyForStage } from "./popup"
 import type { LiveTreeClient } from "../live-tree/client"
+import { createRequestTraceId, sanitizeAnchor, summarizeCandidates } from "./request-trace"
 
 const semanticTokens = (values: string[]) => [...new Set(values
   .flatMap(value => value.normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}_-]{2,}/gu) ?? [])
@@ -110,6 +111,25 @@ export function createCompletionController(deps: {
   const streamAssembler = createStreamingTrieAssembler()
   const sessionId = crypto.randomUUID()
   const debug: CompletionDebugSink = deps.debug ?? (() => undefined)
+  let requestOrdinal = 0
+  let activeTrace: { requestId: string; revision: number; startedAt: number } | undefined
+  let effectCause = "unknown"
+  let effectRequestId: string | undefined
+
+  const trace = (category: Parameters<CompletionDebugSink>[0], name: string, data: Record<string, unknown> = {}) =>
+    debug(category, name, { requestId: activeTrace?.requestId ?? effectRequestId, ...data })
+
+  const abortActiveRequest = (reason: string) => {
+    if (!request || request.signal.aborted) return
+    trace("request", "request-aborted", {
+      reason,
+      elapsedMs: activeTrace ? performance.now() - activeTrace.startedAt : undefined,
+      ...summarizeCandidates(streamAssembler.list()),
+    })
+    request.abort()
+    request = undefined
+    activeTrace = undefined
+  }
 
   const cancelTimer = () => {
     if (timer === undefined) return
@@ -129,18 +149,28 @@ export function createCompletionController(deps: {
         break
       case "cancel-prediction":
         cancelTimer()
-        request?.abort()
-        request = undefined
+        abortActiveRequest(effectCause)
         break
       case "request-prediction": {
-        if (!adapter) return
+        if (!adapter) {
+          trace("request", "request-skipped", { reason: "adapter-unavailable" })
+          activeTrace = undefined
+          return
+        }
         const context = adapter.readContext()
         const anchor = adapter.fingerprint()
-        if (!context || anchor !== effect.anchor) return
-        request?.abort()
+        if (!context || anchor !== effect.anchor) {
+          trace("request", "request-skipped", {
+            reason: !context ? "context-unavailable" : "anchor-mismatch",
+            expectedAnchor: sanitizeAnchor(effect.anchor),
+            actualAnchor: anchor ? sanitizeAnchor(anchor) : undefined,
+          })
+          activeTrace = undefined
+          return
+        }
         const current = new AbortController()
         request = current
-        const requestStartedAt = performance.now()
+        const requestStartedAt = activeTrace?.startedAt ?? performance.now()
         let previewLogged = false
         let terminalLogged = false
         const input: CompletionRequest = {
@@ -151,12 +181,17 @@ export function createCompletionController(deps: {
           anchorFingerprint: effect.anchor,
           revision: effect.revision,
         }
-        debug("request", "controller-start", {
-          anchor: effect.anchor,
+        trace("request", "request-created", {
+          anchor: sanitizeAnchor(effect.anchor),
           revision: effect.revision,
           adapter: adapter.id,
         })
-        debug("latency", "request-open", { anchor: effect.anchor, revision: effect.revision })
+        trace("request", "controller-start", {
+          anchor: sanitizeAnchor(effect.anchor),
+          revision: effect.revision,
+          adapter: adapter.id,
+        })
+        trace("latency", "request-open", { revision: effect.revision })
         if (deps.stream) {
           streamAssembler.reset()
           const failStream = () => {
@@ -179,16 +214,23 @@ export function createCompletionController(deps: {
           void (async () => {
             let documentContext = fallbackDocumentContext(context)
             if (deps.liveTree) {
-              debug("request", "live-tree-flush-start", {
+              trace("request", "tree-flush-start", {
                 elapsedMs: performance.now() - requestStartedAt,
               })
               await deps.liveTree.flush()
-              debug("request", "live-tree-flush-complete", {
+              trace("request", "tree-flush-complete", {
                 elapsedMs: performance.now() - requestStartedAt,
               })
-              if (current.signal.aborted || adapter?.fingerprint() !== effect.anchor) return
+              if (current.signal.aborted || adapter?.fingerprint() !== effect.anchor) {
+                trace("request", "request-invalidated", {
+                  stage: "after-tree-flush",
+                  reason: current.signal.aborted ? "aborted" : "anchor-changed",
+                  actualAnchor: adapter?.fingerprint() ? sanitizeAnchor(adapter.fingerprint()!) : undefined,
+                })
+                return
+              }
               const locator = await deps.liveTree.locateCaret(adapter)
-              debug("request", "caret-location-complete", {
+              trace("request", "caret-located", {
                 found: Boolean(locator),
                 nodeId: locator?.nodeId,
                 elapsedMs: performance.now() - requestStartedAt,
@@ -198,7 +240,21 @@ export function createCompletionController(deps: {
                 deps.liveTree.getInitialDisclosure(),
                 deps.liveTree.getCaretDisclosure(locator),
               ])
-              if (current.signal.aborted || adapter?.fingerprint() !== effect.anchor) return
+              trace("request", "disclosure-ready", {
+                initialNodeCount: initialDisclosure.nodes.length,
+                ancestorCount: caretDisclosure.ancestors.length,
+                siblingCount: caretDisclosure.precedingSiblings.length + caretDisclosure.followingSiblings.length,
+                treeVersion: caretDisclosure.version,
+                elapsedMs: performance.now() - requestStartedAt,
+              })
+              if (current.signal.aborted || adapter?.fingerprint() !== effect.anchor) {
+                trace("request", "request-invalidated", {
+                  stage: "after-disclosure",
+                  reason: current.signal.aborted ? "aborted" : "anchor-changed",
+                  actualAnchor: adapter?.fingerprint() ? sanitizeAnchor(adapter.fingerprint()!) : undefined,
+                })
+                return
+              }
               documentContext = fromDisclosures(initialDisclosure, caretDisclosure)
             }
             const streamInput: CompletionStreamRequest = {
@@ -209,7 +265,7 @@ export function createCompletionController(deps: {
               trieRevision: effect.revision,
               documentContext,
             }
-            debug("request", "context-prepared", {
+            trace("request", "context-prepared", {
               treeId: documentContext.treeId,
               treeVersion: documentContext.treeVersion,
               activeNodeId: documentContext.activeNodeId,
@@ -219,11 +275,23 @@ export function createCompletionController(deps: {
               semanticDigest: documentContext.semanticSignature.digest,
               elapsedMs: performance.now() - requestStartedAt,
             })
+            trace("request", "transport-start", {
+              treeVersion: documentContext.treeVersion,
+              elapsedMs: performance.now() - requestStartedAt,
+            })
             await deps.stream!(
               streamInput,
               {
                 onEvent: envelope => {
                   if (current.signal.aborted || envelope.anchorFingerprint !== effect.anchor) return
+                  const streamEvent = envelope.event as { type: string; candidateId?: string; sequence?: number; stage?: string }
+                  trace("request", "stream-event", {
+                    phase: envelope.phase,
+                    eventType: streamEvent.type,
+                    candidateId: streamEvent.candidateId,
+                    sequence: streamEvent.sequence,
+                    stage: streamEvent.stage,
+                  })
                   if (envelope.event.type === "preparation-status") {
                     debug("latency", "preparation-stage", {
                       stage: envelope.event.stage,
@@ -270,9 +338,19 @@ export function createCompletionController(deps: {
               },
               current.signal,
             )
+            if (!current.signal.aborted)
+              trace("request", "stream-complete", {
+                elapsedMs: performance.now() - requestStartedAt,
+                ...summarizeCandidates(streamAssembler.list()),
+              })
           })().catch(error => {
-            debug("request", current.signal.aborted ? "controller-abort" : "controller-failure", {
-              message: (error as Error).message,
+            const failure = error as Error
+            trace("request", current.signal.aborted ? "controller-abort" : "stream-failed", {
+              errorName: failure.name,
+              message: failure.message,
+              stack: failure.stack,
+              elapsedMs: performance.now() - requestStartedAt,
+              ...summarizeCandidates(streamAssembler.list()),
             })
             if (!current.signal.aborted && (error as { name?: string }).name !== "AbortError")
               failStream()
@@ -325,24 +403,31 @@ export function createCompletionController(deps: {
         break
       }
       case "render-popup": {
-        debug("popup", "show", {
+        trace("popup", "popup-render", {
+          cause: effectCause,
           candidateCount: effect.candidates.length,
           highlightedEdgeId: effect.highlightedEdgeId,
         })
         const caret = adapter?.getCaretRect()
         if (caret) deps.popup.show(effect.candidates, effect.highlightedEdgeId, caret)
-        else deps.popup.close()
+        else {
+          trace("popup", "popup-close", { cause: effectCause, reason: "caret-rect-unavailable" })
+          deps.popup.close()
+        }
         break
       }
       case "render-loading": {
-        debug("popup", "loading", { stage: effect.stage })
+        trace("popup", "popup-loading", { cause: effectCause, stage: effect.stage })
         const caret = adapter?.getCaretRect()
         if (caret) deps.popup.showLoading(caret, copyForStage(effect.stage))
-        else deps.popup.close()
+        else {
+          trace("popup", "popup-close", { cause: effectCause, reason: "caret-rect-unavailable" })
+          deps.popup.close()
+        }
         break
       }
       case "close-popup":
-        debug("popup", "close", {})
+        trace("popup", "popup-close", { cause: effectCause })
         deps.popup.close()
         break
     }
@@ -350,9 +435,22 @@ export function createCompletionController(deps: {
 
   const dispatch = (event: CompletionEvent) => {
     const previous = state
+    effectCause = event.type
+    effectRequestId = activeTrace?.requestId
     debug("session", "event", event as unknown as Record<string, unknown>)
     const result = reduceCompletion(state, event)
     state = result.state
+    const pendingRequest = result.effects.find((effect): effect is Extract<CompletionEffect, { type: "request-prediction" }> =>
+      effect.type === "request-prediction")
+    if (pendingRequest) {
+      abortActiveRequest("superseded")
+      activeTrace = {
+        requestId: createRequestTraceId(sessionId, pendingRequest.revision, ++requestOrdinal),
+        revision: pendingRequest.revision,
+        startedAt: performance.now(),
+      }
+      effectRequestId = activeTrace.requestId
+    }
     debug("session", "state-transition", {
       event: event.type,
       previousPhase: previous.phase,
@@ -362,6 +460,7 @@ export function createCompletionController(deps: {
       committedText: state.committedText,
     })
     result.effects.forEach(apply)
+    effectRequestId = undefined
     return result.effects.length > 0
   }
 

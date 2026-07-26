@@ -10,7 +10,7 @@ const candidates = [
   "先确认关键假设和验收边界",
 ]
 
-function harness() {
+function harness(debug?: ReturnType<typeof vi.fn>) {
   const listeners = new Map<string, Set<(event: any) => void>>()
   const source: ControllerEventSource = {
     addEventListener(type, listener) {
@@ -28,12 +28,13 @@ function harness() {
   let fingerprint = "anchor:1"
   let context = { before: "项目进入验证阶段", after: "", blocks: ["当前段落"] }
   let inserted = ""
+  let caretRect: DOMRect | undefined = ({ left: 10, top: 100, right: 12, bottom: 120 }) as DOMRect
   const adapter: EditorAdapter = {
     id: "test-editor",
     detect: target => target === activeTarget,
     isSelectionCollapsed: () => true,
     readContext: () => context,
-    getCaretRect: () => ({ left: 10, top: 100, right: 12, bottom: 120 }) as DOMRect,
+    getCaretRect: () => caretRect,
     fingerprint: () => fingerprint,
     insertText: text => {
       inserted = text
@@ -77,6 +78,7 @@ function harness() {
     clearTimer(timer) {
       ;(timer as (typeof timers)[number]).cleared = true
     },
+    debug,
   })
   return {
     adapter,
@@ -95,10 +97,28 @@ function harness() {
     setContext(value: typeof context) {
       context = value
     },
+    setCaretRect(value: DOMRect | undefined) {
+      caretRect = value
+    },
   }
 }
 
 describe("completion controller", () => {
+  it("records why loading closes when the caret rectangle is unavailable", () => {
+    const debug = vi.fn()
+    const test = harness(debug)
+    test.setCaretRect(undefined)
+
+    test.controller.start()
+    test.timers.at(-1)?.callback()
+
+    expect(debug).toHaveBeenCalledWith(
+      "popup",
+      "popup-close",
+      expect.objectContaining({ reason: "caret-rect-unavailable", requestId: expect.any(String) }),
+    )
+  })
+
   it("streams seed previews after the idle delay and cancels on anchor movement", async () => {
     const test = harness()
     const debug = vi.fn()
@@ -144,9 +164,6 @@ describe("completion controller", () => {
           event: { type: "phase-complete", terminalCount: 1 },
         })
         renderCountAfterPhaseComplete = test.popup.show.mock.calls.length
-        await new Promise<void>(resolve =>
-          signal?.addEventListener("abort", () => resolve(), { once: true }),
-        )
       },
     )
     const controller = createCompletionController({
@@ -181,6 +198,18 @@ describe("completion controller", () => {
       "first-terminal",
       expect.objectContaining({ elapsedMs: expect.any(Number) }),
     )
+    const traced = debug.mock.calls
+      .map(([category, name, data]) => ({ category, name, data }))
+      .filter(event => event.data.requestId)
+    const requestIds = new Set(traced.map(event => event.data.requestId))
+    expect(requestIds.size).toBe(1)
+    expect(traced.map(event => event.name)).toEqual(expect.arrayContaining([
+      "request-created",
+      "transport-start",
+      "stream-event",
+      "stream-complete",
+    ]))
+    expect(JSON.stringify(traced)).not.toContain("a".repeat(50))
     expect(renderCountAfterPhaseComplete).toBe(renderCountAfterTerminal)
     controller.destroy()
   })
