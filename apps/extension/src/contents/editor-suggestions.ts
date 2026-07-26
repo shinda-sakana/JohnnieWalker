@@ -10,10 +10,14 @@ import { createPlaygroundGenericAdapter, createPlaygroundSiteAdapters, createSit
 import { createConsoleDebugSink, createDomDebugSink, createRemoteDebugSink, isCompletionDebugPage } from "../completion/debug"
 import type { CompletionDebugSink } from "../completion/debug"
 import { createPlaygroundCompletionStream, readPlaygroundProviderConfig } from "../completion/playground-provider"
-import { startCompletionRuntime } from "../completion/runtime-lifecycle"
+import { fromDisclosures } from "../completion/controller"
+import { resolveEditorAdapter } from "../completion/site-adapters"
 import { captureDocumentFromDom, captureDomNode, domPathForNode } from "../document-capture"
 import { createLiveTreeClient } from "../live-tree/client"
 import { createDomObserver } from "../live-tree/dom-observer"
+import { createWritingAnchorRegistry } from "../writing/anchor-registry"
+import { isWritingContentRequest } from "../writing/messages"
+import { observeCompletionEnabled, readCompletionEnabled } from "../writing/settings"
 
 export const config: PlasmoCSConfig = {
   matches: ["http://*/*", "https://*/*"],
@@ -92,32 +96,106 @@ const treeClient = createLiveTreeClient({
   }),
 })
 
-let controller: ReturnType<typeof createCompletionController>
-const popup = createCompletionPopup({
-  onSelect: edgeId => controller.select(edgeId),
+let controller: ReturnType<typeof createCompletionController> | undefined
+const startController = () => {
+  if (controller) return
+  let next: ReturnType<typeof createCompletionController>
+  const popup = createCompletionPopup({ onSelect: edgeId => next.select(edgeId) })
+  next = createCompletionController({
+    adapters,
+    popup,
+    stream: debugging && debug
+      ? createPlaygroundCompletionStream(
+          () => readPlaygroundProviderConfig(document),
+          debug,
+          api.streamCompletion,
+        )
+      : api.streamCompletion,
+    debug,
+    liveTree: treeClient,
+  })
+  controller = next
+  next.start()
+}
+const stopController = () => {
+  controller?.destroy()
+  controller = undefined
+}
+
+void treeClient.start().catch(error => {
+  debug?.("error", "live-tree-start-failed", { message: error instanceof Error ? error.message : String(error) })
 })
-controller = createCompletionController({
-  adapters,
-  popup,
-  stream: debugging && debug
-    ? createPlaygroundCompletionStream(
-        () => readPlaygroundProviderConfig(document),
-        debug,
-        api.streamCompletion,
-      )
-    : api.streamCompletion,
-  debug,
-  liveTree: treeClient,
+void readCompletionEnabled().then(enabled => { if (enabled) startController() })
+const stopCompletionSetting = observeCompletionEnabled(enabled => {
+  if (enabled) startController()
+  else stopController()
 })
-void startCompletionRuntime({
-  controller,
-  liveTree: treeClient,
-  onLiveTreeError(error) {
-    debug?.("error", "live-tree-start-failed", { message: error instanceof Error ? error.message : String(error) })
-  },
+
+const writingAnchors = createWritingAnchorRegistry({ document })
+let contextGeneration = 0
+let latestContext: Promise<import("@browser-distill/shared").CompletionDocumentContext> | undefined
+
+const captureWritingBookmark = () => {
+  const selection = document.getSelection()
+  if (!selection?.isCollapsed || !(selection.anchorNode instanceof Text)) return
+  const adapter = resolveEditorAdapter(document.activeElement, adapters)
+  const root = adapter?.binding?.()
+  if (!adapter || !(root instanceof HTMLElement)) return
+  const node = selection.anchorNode
+  const offset = selection.anchorOffset
+  if (!writingAnchors.observe({ node, root, offset })) return
+  const editorContext = adapter.readContext()
+  const caretLocation = adapter.locateCaretNode?.()
+  if (!editorContext || !caretLocation) return
+  const generation = ++contextGeneration
+  const frozenAdapter = {
+    ...adapter,
+    readContext: () => editorContext,
+    locateCaretNode: () => caretLocation,
+  }
+  latestContext = (async () => {
+    const locator = await treeClient.locateCaret(frozenAdapter)
+    if (!locator) throw new Error("Unable to map the remembered caret into the document tree")
+    const [initialDisclosure, treeCaretDisclosure] = await Promise.all([
+      treeClient.getInitialDisclosure(),
+      treeClient.getCaretDisclosure(locator),
+    ])
+    if (generation !== contextGeneration) throw new Error("A newer writing caret replaced this context")
+    return fromDisclosures(initialDisclosure, {
+      ...treeCaretDisclosure,
+      caret: { before: editorContext.before, after: editorContext.after },
+    })
+  })()
+  latestContext.catch(error => {
+    debug?.("error", "writing-context-failed", { message: error instanceof Error ? error.message : String(error) })
+  })
+}
+
+document.addEventListener("selectionchange", captureWritingBookmark)
+document.addEventListener("focusin", captureWritingBookmark)
+captureWritingBookmark()
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!isWritingContentRequest(message)) return false
+  void (async () => {
+    if (message.type === "writing-check-anchor") return writingAnchors.validate(message.anchorId)
+    if (message.type === "writing-insert") return writingAnchors.insert(message.anchorId, message.text)
+    const frozen = writingAnchors.freeze()
+    if (!frozen.ok) return frozen
+    if (!latestContext) return { ok: false, reason: "document-context-unavailable" }
+    try {
+      return { ok: true, anchor: frozen.anchor, documentContext: await latestContext }
+    } catch (error) {
+      return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+    }
+  })().then(sendResponse, error => sendResponse({ ok: false, reason: error instanceof Error ? error.message : String(error) }))
+  return true
 })
 
 window.addEventListener("pagehide", () => {
-  controller.destroy()
+  stopCompletionSetting()
+  stopController()
+  document.removeEventListener("selectionchange", captureWritingBookmark)
+  document.removeEventListener("focusin", captureWritingBookmark)
   treeClient.destroy()
 }, { once: true })

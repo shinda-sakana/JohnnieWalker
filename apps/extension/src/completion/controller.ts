@@ -31,7 +31,7 @@ const digestTokens = (tokens: string[]) => {
   return (hash >>> 0).toString(16)
 }
 
-function fallbackDocumentContext(context: EditorContext): CompletionDocumentContext {
+export function fallbackDocumentContext(context: EditorContext): CompletionDocumentContext {
   const directText = `${context.before}${context.after}`.slice(-12_000)
   const active = { id: "fallback-active", childIds: [], domPath: [], tag: "editor", attributes: {}, directText, stats: { childCount: 0, textChars: Array.from(directText).length } }
   const tokens = semanticTokens([directText, ...context.blocks])
@@ -43,7 +43,7 @@ function fallbackDocumentContext(context: EditorContext): CompletionDocumentCont
   }
 }
 
-function fromDisclosures(initial: any, caret: any): CompletionDocumentContext {
+export function fromDisclosures(initial: any, caret: any): CompletionDocumentContext {
   const headingIds = caret.ancestors
     .filter((node: any) => /^h[1-6]$/.test(node.tag) || node.role === "heading")
     .map((node: any) => node.id)
