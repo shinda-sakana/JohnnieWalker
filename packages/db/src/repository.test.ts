@@ -299,6 +299,20 @@ describe("DistillDatabase", () => {
     expect(db.listSkills()[0].versions).toHaveLength(2)
   })
 
+  it("resolves only explicitly selected enabled Skills in request order", () => {
+    const first = db.createSkill("First", "first-content")
+    const second = db.createSkill("Second", "second-content")
+    const disabled = db.createSkill("Disabled", "disabled-content", false)
+
+    expect(db.activeSkillsByIds([])).toEqual([])
+    expect(
+      db.activeSkillsByIds([second.id, "missing", first.id, second.id, disabled.id]),
+    ).toEqual([
+      { id: second.id, name: "Second", content: "second-content" },
+      { id: first.id, name: "First", content: "first-content" },
+    ])
+  })
+
   it("migrates a legacy card to exactly one immutable initial version", () => {
     db.close()
     const path = join(tmpdir(), `browser-distill-${randomUUID()}.sqlite`)

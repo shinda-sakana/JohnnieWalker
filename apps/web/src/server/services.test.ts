@@ -88,6 +88,58 @@ describe("business services", () => {
     expect(reviewPreference).not.toHaveBeenCalled()
   })
 
+  it("limits page distillation to selected preferences while review sees all enabled Skills", async () => {
+    const { db } = setup()
+    const selected = db.createSkill("Selected preference", "SELECTED-PREFERENCE-CONTENT")
+    db.createSkill("Other preference", "OTHER-PREFERENCE-CONTENT")
+    const disabled = db.createSkill("Disabled preference", "DISABLED-PREFERENCE-CONTENT", false)
+    const distill = vi.fn(model.distill)
+    const reviewPreference = vi.fn(model.reviewPreference)
+    const services = createServices(
+      db,
+      { ...model, distill, reviewPreference },
+      { materialize: async () => "test" },
+    )
+
+    await services.distillPage({
+      title: "Docs",
+      url: "https://example.com/preferences",
+      content: "A sufficiently long readable page body.",
+      distillRequirement: "Prefer operational boundaries",
+      selectedPreferenceSkillIds: [selected.id, disabled.id, "missing"],
+    })
+
+    const pagePrompt = distill.mock.calls[0][0]
+    expect(pagePrompt).toContain("SELECTED-PREFERENCE-CONTENT")
+    expect(pagePrompt).not.toContain("OTHER-PREFERENCE-CONTENT")
+    expect(pagePrompt).not.toContain("DISABLED-PREFERENCE-CONTENT")
+    const reviewPrompt = reviewPreference.mock.calls[0][0]
+    expect(reviewPrompt).toContain("SELECTED-PREFERENCE-CONTENT")
+    expect(reviewPrompt).toContain("OTHER-PREFERENCE-CONTENT")
+    expect(reviewPrompt).not.toContain("DISABLED-PREFERENCE-CONTENT")
+    expect(reviewPrompt).toContain(`# Skills selected for this distillation`)
+    expect(reviewPrompt).toContain(selected.id)
+  })
+
+  it("does not expose any preference Skill when selection is omitted", async () => {
+    const { db } = setup()
+    db.createSkill("Unselected preference", "UNSELECTED-PREFERENCE-CONTENT")
+    const distill = vi.fn(model.distill)
+    const services = createServices(
+      db,
+      { ...model, distill },
+      { materialize: async () => "test" },
+    )
+
+    await services.distillPage({
+      title: "Docs",
+      url: "https://example.com/no-preferences",
+      content: "A sufficiently long readable page body.",
+    })
+
+    expect(distill.mock.calls[0][0]).not.toContain("UNSELECTED-PREFERENCE-CONTENT")
+  })
+
   it("creates a page-type preference Skill from a trusted requirement", async () => {
     const { db } = setup()
     const reviewPreference = vi.fn(async (prompt: string) => {

@@ -1337,6 +1337,13 @@ export class DistillDatabase {
         content: s.versions.find(v => v.id === s.activeVersionId)?.content ?? "",
       }))
   }
+  activeSkillsByIds(ids: string[]) {
+    const activeById = new Map(this.activeSkills().map(skill => [skill.id, skill]))
+    return [...new Set(ids)].flatMap(id => {
+      const skill = activeById.get(id)
+      return skill ? [skill] : []
+    })
+  }
   private mapDomainVersion(row: any): DomainSkillVersion {
     return {
       id: row.id,

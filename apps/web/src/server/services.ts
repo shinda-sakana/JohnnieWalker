@@ -66,12 +66,13 @@ export function createServices(
         job = db.createJob(page)
       try {
         const domain = normalizeDomain(page.url),
-          existing = db.listDomainSkills(domain)
+          existing = db.listDomainSkills(domain),
+          selectedPreferences = db.activeSkillsByIds(page.selectedPreferenceSkillIds)
         const result = domainDistillResultSchema.parse(
           await model.distill(
             buildDistillPrompt(
               page,
-              db.activeSkills(),
+              selectedPreferences,
               existing.map(skill => ({
                 id: skill.id,
                 slug: skill.slug,
@@ -161,6 +162,7 @@ export function createServices(
                   classification,
                   domain,
                   skills: db.activeSkills(),
+                  selectedSkillIds: selectedPreferences.map(skill => skill.id),
                 }),
               ),
             )
