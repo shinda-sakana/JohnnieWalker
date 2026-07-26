@@ -111,9 +111,11 @@ function renderStream(state: CompletionState, candidates: StreamingCandidate[]) 
   const trie = selectable.length
     ? buildTrie(selectable.map(candidate => candidate.text))
     : state.trie
-  const highlightedEdgeId = candidates.some(candidate => candidate.id === state.highlightedEdgeId)
+  const highlightedEdgeId = candidates.some(
+    candidate => candidate.id === state.highlightedEdgeId && candidate.selectable,
+  )
     ? state.highlightedEdgeId
-    : (candidates.find(candidate => candidate.selectable)?.id ?? candidates[0]?.id)
+    : candidates.find(candidate => candidate.selectable)?.id
   const endpoint = trie ?? buildTrie([])
   return {
     state: {
@@ -294,15 +296,21 @@ export function reduceCompletion(
     }
     case "move-highlight": {
       if (!state.trie || state.phase !== "showing" || state.composing) return { state, effects: [] }
-      const candidates = state.streamCandidates ?? listCompleteCandidates(state.trie)
+      const candidates = state.streamCandidates
+        ? state.streamCandidates.filter(candidate => candidate.selectable)
+        : listCompleteCandidates(state.trie)
       if (!candidates.length) return { state, effects: [] }
-      const current = Math.max(
-        0,
-        candidates.findIndex(candidate => candidate.id === state.highlightedEdgeId),
-      )
-      const nextIndex = (current + event.direction + candidates.length) % candidates.length
+      const current = candidates.findIndex(candidate => candidate.id === state.highlightedEdgeId)
+      const nextIndex =
+        current === -1
+          ? event.direction === 1
+            ? 0
+            : candidates.length - 1
+          : (current + event.direction + candidates.length) % candidates.length
       const next = { ...state, highlightedEdgeId: candidates[nextIndex].id }
-      return render(next, state.trie)
+      return state.streamCandidates
+        ? renderStream(next, state.streamCandidates)
+        : render(next, state.trie)
     }
     case "confirm-highlighted":
       return state.highlightedEdgeId

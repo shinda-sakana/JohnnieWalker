@@ -49,9 +49,12 @@ export function createCompletionStreamService(deps: {
         for await (const event of normalizeSeedStream(chunks, "seed", input.trieRevision)) {
           if (event.type === "append") seed += event.text
           if (event.type === "terminal") terminalCount++
+          if (signal?.aborted) return
           yield { ...scope, event }
         }
+        if (signal?.aborted) return
         yield { ...scope, event: { type: "phase-complete", terminalCount } }
+        if (signal?.aborted) return
         if (terminalCount && deps.model.streamExpansion) {
           const expansionScope = { ...scope, phase: "branch-expand" as const }
           const page = input.pageContext
@@ -108,6 +111,7 @@ export function createCompletionStreamService(deps: {
               if (parsedEvent.type === "candidate-error") {
                 if (!branch.failed) {
                   branch.failed = true
+                  if (signal?.aborted) return
                   yield {
                     ...expansionScope,
                     event: { type: "candidate-error", candidateId, message: parsedEvent.message },
@@ -126,10 +130,12 @@ export function createCompletionStreamService(deps: {
                 }
               }
               if (candidatePoints.length > 100) {
+                if (signal?.aborted) return
                 yield failCandidate("Expansion candidate exceeds 100 Unicode code points")
                 continue
               }
               if (parsedEvent.type === "terminal" && terminalTexts.has(parsedEvent.text)) {
+                if (signal?.aborted) return
                 yield failCandidate("Duplicate expansion candidate")
                 continue
               }
@@ -144,6 +150,7 @@ export function createCompletionStreamService(deps: {
                   offset++
                 branch.forked = true
                 branch.emittedText = seedPoints.slice(0, offset).join("")
+                if (signal?.aborted) return
                 yield {
                   ...expansionScope,
                   event: {
@@ -156,11 +163,13 @@ export function createCompletionStreamService(deps: {
               }
 
               if (!parsedEvent.text.startsWith(branch.emittedText)) {
+                if (signal?.aborted) return
                 yield failCandidate("Expansion preview changed previously emitted text")
                 continue
               }
               const delta = parsedEvent.text.slice(branch.emittedText.length)
               if (delta) {
+                if (signal?.aborted) return
                 yield {
                   ...expansionScope,
                   event: {
@@ -173,6 +182,7 @@ export function createCompletionStreamService(deps: {
                 branch.emittedText = parsedEvent.text
               }
               if (parsedEvent.type === "terminal") {
+                if (signal?.aborted) return
                 yield {
                   ...expansionScope,
                   event: { type: "terminal", candidateId, sequence: branch.nextSequence++ },

@@ -227,6 +227,42 @@ describe("completion session", () => {
 
     expect(result.effects).toEqual([{ type: "insert-text", text: "ready", edgeId: "ready" }])
   })
+
+  it("navigates only selectable streamed rows without hiding generating previews", () => {
+    const anchored = reduceCompletion(initialCompletionState(), {
+      type: "anchor-changed",
+      anchor: "editor:1",
+    }).state
+    const streamed = reduceCompletion(anchored, {
+      type: "stream-candidates-updated",
+      candidates: [
+        { id: "preview", text: "drafting", terminal: false, selectable: false, sourceRank: 0 },
+        { id: "ready-1", text: "ready one", terminal: true, selectable: true, sourceRank: 1 },
+        { id: "ready-2", text: "ready two", terminal: true, selectable: true, sourceRank: 2 },
+      ],
+    })
+
+    const moved = reduceCompletion(streamed.state, { type: "move-highlight", direction: 1 })
+    const rendered = moved.effects[0]
+
+    expect(moved.state.highlightedEdgeId).toBe("ready-2")
+    expect(rendered).toMatchObject({
+      type: "render-popup",
+      highlightedEdgeId: "ready-2",
+      candidates: [
+        expect.objectContaining({
+          id: "preview",
+          selectable: false,
+          generating: true,
+        }),
+        expect.objectContaining({ id: "ready-1", selectable: true, generating: false }),
+        expect.objectContaining({ id: "ready-2", selectable: true, generating: false }),
+      ],
+    })
+
+    const wrapped = reduceCompletion(moved.state, { type: "move-highlight", direction: 1 })
+    expect(wrapped.state.highlightedEdgeId).toBe("ready-1")
+  })
 })
 
 function showCandidates() {

@@ -337,4 +337,62 @@ describe("completion stream service", () => {
       event: { type: "phase-complete", terminalCount: 10 },
     })
   })
+
+  it.each(["fork", "append"] as const)(
+    "stops immediately when cancellation follows an expansion %s envelope",
+    async boundary => {
+      const abort = new AbortController()
+      const model = {
+        streamSeed: vi.fn(async function* () {
+          yield "seed"
+        }),
+        streamExpansion: vi.fn(async function* () {
+          yield '{"text":"seed branch"}\n'
+        }),
+      }
+      const service = createCompletionStreamService({ model })
+      const iterator = service.open(input, abort.signal)
+      let envelope
+
+      do {
+        const next = await iterator.next()
+        expect(next.done).toBe(false)
+        envelope = next.value
+      } while (
+        envelope.event.type !== boundary ||
+        !("candidateId" in envelope.event) ||
+        envelope.event.candidateId !== "branch-1"
+      )
+
+      abort.abort()
+      const remaining = []
+      for await (const later of iterator) remaining.push(later)
+
+      expect(remaining).toEqual([])
+    },
+  )
+
+  it("does not emit seed phase-complete after cancellation follows the seed terminal", async () => {
+    const abort = new AbortController()
+    const model = {
+      streamSeed: vi.fn(async function* () {
+        yield "seed"
+      }),
+    }
+    const service = createCompletionStreamService({ model })
+    const iterator = service.open(input, abort.signal)
+    let envelope
+
+    do {
+      const next = await iterator.next()
+      expect(next.done).toBe(false)
+      envelope = next.value
+    } while (envelope.event.type !== "terminal")
+
+    abort.abort()
+    const remaining = []
+    for await (const later of iterator) remaining.push(later)
+
+    expect(remaining).toEqual([])
+  })
 })

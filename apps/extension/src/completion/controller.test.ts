@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { EditorAdapter, EditorChange } from "./editor"
 import { createCompletionController, type ControllerEventSource } from "./controller"
+import { toPopupRows } from "./popup"
 
 const candidates = [
   "项目进入验证阶段后安排回归测试",
@@ -181,6 +182,93 @@ describe("completion controller", () => {
       expect.objectContaining({ elapsedMs: expect.any(Number) }),
     )
     expect(renderCountAfterPhaseComplete).toBe(renderCountAfterTerminal)
+    controller.destroy()
+  })
+
+  it("keeps muted previews visible while arrows navigate terminal stream rows", async () => {
+    const test = harness()
+    const listeners = new Map<string, (event: any) => void>()
+    const stream = vi.fn(
+      async (_input: unknown, handlers: { onEvent(event: any): void }, signal?: AbortSignal) => {
+        const scope = {
+          sessionId: "s",
+          requestFamilyId: "f",
+          anchorFingerprint: "anchor:1",
+          pageContextVersion: 0,
+          trieRevision: 1,
+          phase: "fast-seed" as const,
+        }
+        handlers.onEvent({
+          ...scope,
+          event: { type: "candidate-start", candidateId: "seed", baseRevision: 1 },
+        })
+        handlers.onEvent({
+          ...scope,
+          event: { type: "append", candidateId: "seed", sequence: 1, text: "ready" },
+        })
+        handlers.onEvent({
+          ...scope,
+          event: { type: "terminal", candidateId: "seed", sequence: 2 },
+        })
+        handlers.onEvent({
+          ...scope,
+          phase: "branch-expand",
+          event: { type: "fork", candidateId: "preview", parentCandidateId: "seed", forkOffset: 0 },
+        })
+        handlers.onEvent({
+          ...scope,
+          phase: "branch-expand",
+          event: { type: "append", candidateId: "preview", sequence: 1, text: "drafting" },
+        })
+        await new Promise<void>(resolve =>
+          signal?.addEventListener("abort", () => resolve(), { once: true }),
+        )
+      },
+    )
+    const controller = createCompletionController({
+      adapters: [{ ...test.adapter, detect: () => true }],
+      popup: test.popup,
+      stream,
+      eventSource: {
+        addEventListener(type, listener) {
+          listeners.set(type, listener)
+        },
+        removeEventListener(type) {
+          listeners.delete(type)
+        },
+      },
+      getActiveTarget: () => ({}) as EventTarget,
+      pageUrl: "https://example.com/doc",
+      pageTitle: "Doc",
+      setTimer(callback) {
+        callback()
+        return 1
+      },
+      clearTimer: vi.fn(),
+    })
+    controller.start()
+    await vi.waitFor(() =>
+      expect(test.popup.show.mock.calls.at(-1)?.[0]).toHaveLength(2),
+    )
+
+    listeners.get("keydown")?.({
+      key: "ArrowDown",
+      preventDefault: vi.fn(),
+    })
+
+    const [visible, highlighted] = test.popup.show.mock.calls.at(-1) ?? []
+    expect(visible).toHaveLength(2)
+    expect(highlighted).toBe("seed")
+    expect(toPopupRows(visible, highlighted)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "preview",
+          selectable: false,
+          generating: true,
+          muted: true,
+        }),
+      ]),
+    )
     controller.destroy()
   })
 

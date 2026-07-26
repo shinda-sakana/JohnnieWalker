@@ -65,3 +65,46 @@ Complete. The completion service now consumes `model.streamExpansion()` through 
 ## Concerns
 
 None.
+
+## Fix Round 1
+
+### Status
+
+Complete. Cancellation is now checked at every completion-service envelope boundary, including seed phase completion and each fork/append/terminal boundary within one parser event. Streamed arrow navigation rotates through selectable candidates only and continues rendering the full streamed list, so generating previews stay visible and muted.
+
+### RED Evidence
+
+- `pnpm --filter @browser-distill/web test -- completion-stream-service.test.ts`
+  - 3 of 12 tests failed before the fix.
+  - Abort immediately after `fork` leaked both `append` and `terminal`.
+  - Abort immediately after `append` leaked `terminal`.
+  - Abort immediately after the seed `terminal` leaked fast-seed `phase-complete`.
+- `pnpm --filter @browser-distill/extension test -- session.test.ts controller.test.ts`
+  - The reducer test failed because arrow movement returned a path-derived ordinary-trie ID instead of the next streamed terminal ID.
+  - The controller test failed because the popup collapsed from two streamed rows to one ordinary-trie row, removing the generating preview.
+
+### GREEN Evidence
+
+- `pnpm --filter @browser-distill/web test -- completion-stream-service.test.ts` — 12 of 12 tests passed.
+- `pnpm --filter @browser-distill/extension test -- session.test.ts controller.test.ts` — 25 of 25 tests passed.
+- Deterministic async-generator tests now abort after the yielded fork, append, and seed terminal boundaries and observe no later envelope.
+- Reducer and controller tests confirm arrows select only terminal rows while `toPopupRows()` still reports the preview as `generating: true`, `selectable: false`, and `muted: true`.
+
+### Full Verification
+
+- `pnpm --filter @browser-distill/web test` — 30 files, 179 tests passed.
+- `pnpm --filter @browser-distill/web typecheck` — passed with exit code 0.
+- `pnpm --filter @browser-distill/extension test` — 21 files, 98 tests passed.
+- `pnpm --filter @browser-distill/extension typecheck` — passed with exit code 0.
+- `git diff --check` — passed.
+
+### Self-Review
+
+- Confirmed every `yield` in `completion-stream-service.ts` is preceded by an abort guard or an equivalent non-aborted condition.
+- Confirmed cancellation after the seed phase boundary does not start expansion work.
+- Confirmed `renderStream()` never preserves an unselectable highlight when a selectable streamed row exists.
+- Confirmed streamed arrow movement filters the navigation set but passes the unfiltered streamed candidates back to `renderStream()`.
+
+### Concerns
+
+None.
