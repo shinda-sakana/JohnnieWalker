@@ -101,25 +101,86 @@ describe("completion controller", () => {
   it("streams seed previews after the idle delay and cancels on anchor movement", async () => {
     const test = harness()
     const debug = vi.fn()
-    const stream = vi.fn(async (_input: unknown, handlers: { onEvent(event: any): void }, signal?: AbortSignal) => {
-      handlers.onEvent({ sessionId: "s", requestFamilyId: "f", anchorFingerprint: "anchor:1", pageContextVersion: 0, trieRevision: 1, phase: "fast-seed", event: { type: "candidate-start", candidateId: "c1", baseRevision: 1 } })
-      handlers.onEvent({ sessionId: "s", requestFamilyId: "f", anchorFingerprint: "anchor:1", pageContextVersion: 0, trieRevision: 1, phase: "fast-seed", event: { type: "append", candidateId: "c1", sequence: 1, text: "a".repeat(50) } })
-      handlers.onEvent({ sessionId: "s", requestFamilyId: "f", anchorFingerprint: "anchor:1", pageContextVersion: 0, trieRevision: 1, phase: "fast-seed", event: { type: "terminal", candidateId: "c1", sequence: 2 } })
-      await new Promise<void>(resolve => signal?.addEventListener("abort", () => resolve(), { once: true }))
-    })
+    let renderCountAfterTerminal = 0
+    let renderCountAfterPhaseComplete = 0
+    const stream = vi.fn(
+      async (_input: unknown, handlers: { onEvent(event: any): void }, signal?: AbortSignal) => {
+        handlers.onEvent({
+          sessionId: "s",
+          requestFamilyId: "f",
+          anchorFingerprint: "anchor:1",
+          pageContextVersion: 0,
+          trieRevision: 1,
+          phase: "fast-seed",
+          event: { type: "candidate-start", candidateId: "c1", baseRevision: 1 },
+        })
+        handlers.onEvent({
+          sessionId: "s",
+          requestFamilyId: "f",
+          anchorFingerprint: "anchor:1",
+          pageContextVersion: 0,
+          trieRevision: 1,
+          phase: "fast-seed",
+          event: { type: "append", candidateId: "c1", sequence: 1, text: "a".repeat(50) },
+        })
+        handlers.onEvent({
+          sessionId: "s",
+          requestFamilyId: "f",
+          anchorFingerprint: "anchor:1",
+          pageContextVersion: 0,
+          trieRevision: 1,
+          phase: "fast-seed",
+          event: { type: "terminal", candidateId: "c1", sequence: 2 },
+        })
+        renderCountAfterTerminal = test.popup.show.mock.calls.length
+        handlers.onEvent({
+          sessionId: "s",
+          requestFamilyId: "f",
+          anchorFingerprint: "anchor:1",
+          pageContextVersion: 0,
+          trieRevision: 1,
+          phase: "fast-seed",
+          event: { type: "phase-complete", terminalCount: 1 },
+        })
+        renderCountAfterPhaseComplete = test.popup.show.mock.calls.length
+        await new Promise<void>(resolve =>
+          signal?.addEventListener("abort", () => resolve(), { once: true }),
+        )
+      },
+    )
     const controller = createCompletionController({
-      adapters: [{ ...test.adapter, detect: () => true }], popup: test.popup, stream,
+      adapters: [{ ...test.adapter, detect: () => true }],
+      popup: test.popup,
+      stream,
       eventSource: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
-      getActiveTarget: () => ({} as EventTarget), pageUrl: "https://example.com", pageTitle: "Doc",
-      setTimer(callback) { callback(); return 1 }, clearTimer: vi.fn(),
+      getActiveTarget: () => ({}) as EventTarget,
+      pageUrl: "https://example.com",
+      pageTitle: "Doc",
+      setTimer(callback) {
+        callback()
+        return 1
+      },
+      clearTimer: vi.fn(),
       debug,
     })
     controller.start()
     await vi.waitFor(() => expect(test.popup.show).toHaveBeenCalled())
-    expect(test.popup.show.mock.calls.at(-1)?.[0][0]).toMatchObject({ text: "a".repeat(50), selectable: true })
+    expect(test.popup.show.mock.calls.at(-1)?.[0][0]).toMatchObject({
+      text: "a".repeat(50),
+      selectable: true,
+    })
     expect(debug).toHaveBeenCalledWith("latency", "request-open", expect.anything())
-    expect(debug).toHaveBeenCalledWith("latency", "first-preview", expect.objectContaining({ elapsedMs: expect.any(Number) }))
-    expect(debug).toHaveBeenCalledWith("latency", "first-terminal", expect.objectContaining({ elapsedMs: expect.any(Number) }))
+    expect(debug).toHaveBeenCalledWith(
+      "latency",
+      "first-preview",
+      expect.objectContaining({ elapsedMs: expect.any(Number) }),
+    )
+    expect(debug).toHaveBeenCalledWith(
+      "latency",
+      "first-terminal",
+      expect.objectContaining({ elapsedMs: expect.any(Number) }),
+    )
+    expect(renderCountAfterPhaseComplete).toBe(renderCountAfterTerminal)
     controller.destroy()
   })
 
@@ -266,9 +327,18 @@ describe("completion controller", () => {
 
     const full = candidates[0]
     test.editorListeners.forEach(listener =>
-      listener({ type: "before-input", inputType: "insertText", data: full.slice(1), isComposing: false }),
+      listener({
+        type: "before-input",
+        inputType: "insertText",
+        data: full.slice(1),
+        isComposing: false,
+      }),
     )
-    test.setContext({ before: `项目进入验证阶段项${full.slice(1)}`, after: "", blocks: ["当前段落"] })
+    test.setContext({
+      before: `项目进入验证阶段项${full.slice(1)}`,
+      after: "",
+      blocks: ["当前段落"],
+    })
     test.setFingerprint("anchor:typed-leaf")
     test.editorListeners.forEach(listener =>
       listener({ type: "input", inputType: "insertText", data: full.slice(1), isComposing: false }),
@@ -337,7 +407,12 @@ describe("completion controller", () => {
     ime.setContext({ before: "项目进入验证阶段项", after: "", blocks: ["当前段落"] })
     ime.setFingerprint("anchor:ime")
     ime.editorListeners.forEach(listener =>
-      listener({ type: "input", inputType: "insertCompositionText", data: "项", isComposing: true }),
+      listener({
+        type: "input",
+        inputType: "insertCompositionText",
+        data: "项",
+        isComposing: true,
+      }),
     )
     ime.editorListeners.forEach(listener => listener({ type: "composition-end" }))
     expect(ime.complete).toHaveBeenCalledTimes(1)

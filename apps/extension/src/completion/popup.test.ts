@@ -26,13 +26,25 @@ describe("completion popup", () => {
   })
 
   it("shows generating candidates without enabling their shortcuts", () => {
-    const rows = toPopupRows([
-      { ...candidates[0], selectable: false, generating: true },
-      { ...candidates[1], selectable: true, generating: false },
-    ], "edge-0")
+    const rows = toPopupRows(
+      [
+        { ...candidates[0], selectable: false, generating: true },
+        { ...candidates[1], selectable: true, generating: false },
+        { ...candidates[2], selectable: true, generating: false },
+        { ...candidates[3], selectable: true, generating: false },
+        { ...candidates[0], id: "edge-4", selectable: true, generating: false },
+      ],
+      "edge-0",
+    )
 
-    expect(rows[0]).toMatchObject({ selectable: false, generating: true, shortcut: undefined })
-    expect(rows[1]).toMatchObject({ selectable: true, shortcut: "2" })
+    expect(rows[0]).toMatchObject({
+      selectable: false,
+      generating: true,
+      muted: true,
+      shortcut: undefined,
+    })
+    expect(rows.slice(1).map(row => row.shortcut)).toEqual(["1", "2", "3", undefined])
+    expect(rows[1]).toMatchObject({ selectable: true, generating: false, muted: false })
   })
 
   it("prefers above the caret and clamps to the viewport", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { initialCompletionState, reduceCompletion } from "./session"
+import { buildTrie } from "./trie"
 
 const candidates = [
   "风险同步登记并明确负责人",
@@ -48,9 +49,9 @@ describe("completion session", () => {
       anchor: "editor:1",
     })
     const composing = reduceCompletion(anchored.state, { type: "composition-started" })
-    expect(
-      reduceCompletion(composing.state, { type: "digit-pressed", digit: 1 }).effects,
-    ).toEqual([])
+    expect(reduceCompletion(composing.state, { type: "digit-pressed", digit: 1 }).effects).toEqual(
+      [],
+    )
     const ended = reduceCompletion(composing.state, { type: "composition-ended" })
     expect(ended.state.composing).toBe(false)
     expect(ended.effects).toContainEqual({ type: "schedule-prediction", delayMs: 1_000 })
@@ -86,7 +87,9 @@ describe("completion session", () => {
     expect(onPath.state.trie).toBeDefined()
     expect(onPath.state.committedText).toBe("项")
     expect(onPath.state.revision).toBe(showing.revision + 1)
-    expect(onPath.effects).not.toContainEqual(expect.objectContaining({ type: "request-prediction" }))
+    expect(onPath.effects).not.toContainEqual(
+      expect.objectContaining({ type: "request-prediction" }),
+    )
 
     const atBranch = reduceCompletion(onPath.state, {
       type: "external-input-matched",
@@ -158,7 +161,10 @@ describe("completion session", () => {
       anchor: "editor:after-insert",
     })
 
-    expect(selected.effects[0]).toMatchObject({ type: "insert-text", text: "项目进入验证阶段后安排回归测试" })
+    expect(selected.effects[0]).toMatchObject({
+      type: "insert-text",
+      text: "项目进入验证阶段后安排回归测试",
+    })
     expect(inserted.state.trie?.id).not.toBe("root")
     expect(inserted.state.committedText).toBe("项目进入验证阶段后安排回归测试")
     expect(inserted.state.anchor).toBe("editor:after-insert")
@@ -179,20 +185,47 @@ describe("completion session", () => {
   })
 
   it("renders streamed previews but selects only terminal candidates", () => {
-    const anchored = reduceCompletion(initialCompletionState(), { type: "anchor-changed", anchor: "editor:1" }).state
+    const anchored = reduceCompletion(initialCompletionState(), {
+      type: "anchor-changed",
+      anchor: "editor:1",
+    }).state
     const preview = reduceCompletion(anchored, {
       type: "stream-candidates-updated",
       candidates: [{ id: "c1", text: "draft", terminal: false, selectable: false, sourceRank: 0 }],
     })
-    expect(preview.effects[0]).toMatchObject({ type: "render-popup", candidates: [expect.objectContaining({ id: "c1", selectable: false })] })
-    expect(reduceCompletion(preview.state, { type: "pointer-selected", edgeId: "c1" }).effects).toEqual([])
+    expect(preview.effects[0]).toMatchObject({
+      type: "render-popup",
+      candidates: [expect.objectContaining({ id: "c1", selectable: false })],
+    })
+    expect(
+      reduceCompletion(preview.state, { type: "pointer-selected", edgeId: "c1" }).effects,
+    ).toEqual([])
 
     const text = "a".repeat(50)
     const terminal = reduceCompletion(preview.state, {
       type: "stream-candidates-updated",
       candidates: [{ id: "c1", text, terminal: true, selectable: true, sourceRank: 0 }],
     })
-    expect(reduceCompletion(terminal.state, { type: "pointer-selected", edgeId: "c1" }).effects[0]).toMatchObject({ type: "insert-text", text })
+    expect(
+      reduceCompletion(terminal.state, { type: "pointer-selected", edgeId: "c1" }).effects[0],
+    ).toMatchObject({ type: "insert-text", text })
+  })
+
+  it("maps digit shortcuts to the first three selectable stream rows", () => {
+    const base = {
+      ...initialCompletionState(),
+      phase: "showing" as const,
+      trie: buildTrie(["ready"]),
+      highlightedEdgeId: "preview",
+      streamCandidates: [
+        { id: "preview", text: "draft", terminal: false, selectable: false, sourceRank: 0 },
+        { id: "ready", text: "ready", terminal: true, selectable: true, sourceRank: 1 },
+      ],
+    }
+
+    const result = reduceCompletion(base, { type: "digit-pressed", digit: 1 })
+
+    expect(result.effects).toEqual([{ type: "insert-text", text: "ready", edgeId: "ready" }])
   })
 })
 

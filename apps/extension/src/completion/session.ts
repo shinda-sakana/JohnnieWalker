@@ -108,10 +108,12 @@ function choose(state: CompletionState, edgeId: string) {
 
 function renderStream(state: CompletionState, candidates: StreamingCandidate[]) {
   const selectable = candidates.filter(candidate => candidate.selectable)
-  const trie = selectable.length ? buildTrie(selectable.map(candidate => candidate.text)) : state.trie
+  const trie = selectable.length
+    ? buildTrie(selectable.map(candidate => candidate.text))
+    : state.trie
   const highlightedEdgeId = candidates.some(candidate => candidate.id === state.highlightedEdgeId)
     ? state.highlightedEdgeId
-    : candidates.find(candidate => candidate.selectable)?.id ?? candidates[0]?.id
+    : (candidates.find(candidate => candidate.selectable)?.id ?? candidates[0]?.id)
   const endpoint = trie ?? buildTrie([])
   return {
     state: {
@@ -121,26 +123,26 @@ function renderStream(state: CompletionState, candidates: StreamingCandidate[]) 
       streamCandidates: candidates,
       highlightedEdgeId,
     },
-    effects: [{
-      type: "render-popup" as const,
-      candidates: candidates.map(candidate => ({
-        id: candidate.id,
-        text: candidate.text,
-        endpoint,
-        bestRank: candidate.sourceRank,
-        selectable: candidate.selectable,
-        generating: !candidate.terminal,
-      })),
-      highlightedEdgeId,
-    } satisfies CompletionEffect],
+    effects: [
+      {
+        type: "render-popup" as const,
+        candidates: candidates.map(candidate => ({
+          id: candidate.id,
+          text: candidate.text,
+          endpoint,
+          bestRank: candidate.sourceRank,
+          selectable: candidate.selectable,
+          generating: !candidate.terminal,
+        })),
+        highlightedEdgeId,
+      } satisfies CompletionEffect,
+    ],
   }
 }
 
 function render(state: CompletionState, trie: TrieNode) {
   const candidates = listCompleteCandidates(trie)
-  const highlightedEdgeId = candidates.some(
-    candidate => candidate.id === state.highlightedEdgeId,
-  )
+  const highlightedEdgeId = candidates.some(candidate => candidate.id === state.highlightedEdgeId)
     ? state.highlightedEdgeId
     : candidates[0]?.id
   return {
@@ -200,7 +202,9 @@ export function reduceCompletion(
       }
     }
     case "external-input-matched": {
-      const consumed = state.trie ? consumeText(state.trie, event.text) : { matched: false as const }
+      const consumed = state.trie
+        ? consumeText(state.trie, event.text)
+        : { matched: false as const }
       if (!consumed.matched)
         return reduceCompletion(state, {
           type: "external-input-mismatched",
@@ -260,7 +264,10 @@ export function reduceCompletion(
         state: { ...state, phase: "backoff", failureCount },
         effects: [
           { type: "close-popup" },
-          { type: "schedule-prediction", delayMs: Math.min(8_000, 1_000 * 2 ** (failureCount - 1)) },
+          {
+            type: "schedule-prediction",
+            delayMs: Math.min(8_000, 1_000 * 2 ** (failureCount - 1)),
+          },
         ],
       }
     }
@@ -279,25 +286,21 @@ export function reduceCompletion(
     }
     case "digit-pressed": {
       if (state.streamCandidates) {
-        const candidate = state.streamCandidates[event.digit - 1]
+        const candidate = state.streamCandidates.filter(item => item.selectable)[event.digit - 1]
         return candidate ? choose(state, candidate.id) : { state, effects: [] }
       }
-      const candidate = state.trie
-        ? listCompleteCandidates(state.trie)[event.digit - 1]
-        : undefined
+      const candidate = state.trie ? listCompleteCandidates(state.trie)[event.digit - 1] : undefined
       return candidate ? choose(state, candidate.id) : { state, effects: [] }
     }
     case "move-highlight": {
-      if (!state.trie || state.phase !== "showing" || state.composing)
-        return { state, effects: [] }
+      if (!state.trie || state.phase !== "showing" || state.composing) return { state, effects: [] }
       const candidates = state.streamCandidates ?? listCompleteCandidates(state.trie)
       if (!candidates.length) return { state, effects: [] }
       const current = Math.max(
         0,
         candidates.findIndex(candidate => candidate.id === state.highlightedEdgeId),
       )
-      const nextIndex =
-        (current + event.direction + candidates.length) % candidates.length
+      const nextIndex = (current + event.direction + candidates.length) % candidates.length
       const next = { ...state, highlightedEdgeId: candidates[nextIndex].id }
       return render(next, state.trie)
     }

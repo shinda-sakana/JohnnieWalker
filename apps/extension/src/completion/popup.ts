@@ -18,6 +18,7 @@ export type PopupRow = {
   size: number
   selectable: boolean
   generating: boolean
+  muted: boolean
 }
 
 export type PopupCandidate = CompleteCandidate & {
@@ -25,28 +26,27 @@ export type PopupCandidate = CompleteCandidate & {
   generating?: boolean
 }
 
-export function toPopupRows(
-  candidates: PopupCandidate[],
-  highlightedEdgeId?: string,
-): PopupRow[] {
-  return candidates.map((candidate, index) => ({
-    id: candidate.id,
-    text: candidate.text,
-    shortcut:
-      index < 3 && candidate.selectable !== false ? String(index + 1) : undefined,
-    active: candidate.id === highlightedEdgeId,
-    position: index + 1,
-    size: candidates.length,
-    selectable: candidate.selectable !== false,
-    generating: candidate.generating === true,
-  }))
+export function toPopupRows(candidates: PopupCandidate[], highlightedEdgeId?: string): PopupRow[] {
+  let selectablePosition = 0
+  return candidates.map((candidate, index) => {
+    const selectable = candidate.selectable !== false
+    if (selectable) selectablePosition++
+    const generating = candidate.generating === true
+    return {
+      id: candidate.id,
+      text: candidate.text,
+      shortcut: selectable && selectablePosition <= 3 ? String(selectablePosition) : undefined,
+      active: candidate.id === highlightedEdgeId,
+      position: index + 1,
+      size: candidates.length,
+      selectable,
+      generating,
+      muted: generating,
+    }
+  })
 }
 
-export function layoutPopup(
-  caret: Rectangle,
-  viewport: Size,
-  popup: Size,
-): PopupPlacement {
+export function layoutPopup(caret: Rectangle, viewport: Size, popup: Size): PopupPlacement {
   const inset = 8
   const gap = 8
   const above = caret.top - popup.height - gap
@@ -60,11 +60,7 @@ export function layoutPopup(
 }
 
 export type CompletionPopup = {
-  show(
-    candidates: PopupCandidate[],
-    highlightedEdgeId: string | undefined,
-    caret: Rectangle,
-  ): void
+  show(candidates: PopupCandidate[], highlightedEdgeId: string | undefined, caret: Rectangle): void
   showLoading(caret: Rectangle): void
   close(): void
   destroy(): void
@@ -91,7 +87,9 @@ export function createCompletionPopup(callbacks: {
     .row{display:grid;grid-template-columns:24px minmax(0,1fr);gap:6px;padding:7px 8px;
       border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
     .row[data-active="true"]{background:#3b332d}
+    .row[data-muted="true"],.row[data-muted="true"] .key{color:#8f847a}
     .key{color:#e49a4f;font-family:"Cascadia Code",monospace}
+    .generating{margin-left:4px;color:#b9ada1}
     .help{padding:5px 8px 2px;color:#b9ada1;font-size:11px;border-top:1px solid #4b423a}
     .loading{display:flex;align-items:center;gap:10px;padding:10px 12px;white-space:nowrap}
     .spinner{width:14px;height:14px;box-sizing:border-box;border:2px solid #7d7065;
@@ -137,6 +135,7 @@ export function createCompletionPopup(callbacks: {
         const item = document.createElement("div")
         item.className = "row"
         item.dataset.active = String(row.active)
+        item.dataset.muted = String(row.muted)
         item.dataset.edgeId = row.id
         item.setAttribute("role", "option")
         item.setAttribute("aria-selected", String(row.active))

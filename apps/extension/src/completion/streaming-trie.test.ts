@@ -6,7 +6,9 @@ describe("streaming trie assembler", () => {
     const assembler = createStreamingTrieAssembler()
     assembler.apply({ type: "candidate-start", candidateId: "c1", baseRevision: 1 }, 1)
     assembler.apply({ type: "append", candidateId: "c1", sequence: 1, text: "候选".repeat(10) }, 1)
-    expect(assembler.list()).toEqual([expect.objectContaining({ id: "c1", terminal: false, selectable: false })])
+    expect(assembler.list()).toEqual([
+      expect.objectContaining({ id: "c1", terminal: false, selectable: false }),
+    ])
     assembler.apply({ type: "append", candidateId: "c1", sequence: 2, text: "文本".repeat(15) }, 1)
     assembler.apply({ type: "terminal", candidateId: "c1", sequence: 3 }, 1)
     expect(assembler.list()[0]).toMatchObject({ terminal: true, selectable: true })
@@ -21,6 +23,30 @@ describe("streaming trie assembler", () => {
     expect(assembler.list()[0]).toMatchObject({
       id: "short",
       text: "简短推荐",
+      terminal: true,
+      selectable: true,
+    })
+  })
+
+  it("keeps a fork preview visible and disabled until its terminal arrives", () => {
+    const assembler = createStreamingTrieAssembler()
+    assembler.apply({ type: "candidate-start", candidateId: "seed", baseRevision: 1 }, 1)
+    assembler.apply({ type: "append", candidateId: "seed", sequence: 1, text: "shared seed" }, 1)
+    assembler.apply({ type: "terminal", candidateId: "seed", sequence: 2 }, 1)
+    assembler.apply(
+      { type: "fork", candidateId: "branch-1", parentCandidateId: "seed", forkOffset: 7 },
+      1,
+    )
+    assembler.apply({ type: "append", candidateId: "branch-1", sequence: 1, text: "preview" }, 1)
+
+    expect(assembler.list().find(candidate => candidate.id === "branch-1")).toMatchObject({
+      text: "shared preview",
+      terminal: false,
+      selectable: false,
+    })
+
+    assembler.apply({ type: "terminal", candidateId: "branch-1", sequence: 2 }, 1)
+    expect(assembler.list().find(candidate => candidate.id === "branch-1")).toMatchObject({
       terminal: true,
       selectable: true,
     })

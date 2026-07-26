@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from "vitest"
 import { createCompletionStreamService } from "./completion-stream-service"
 
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>(next => {
+    resolve = next
+  })
+  return { promise, resolve }
+}
+
 const input = {
   pageUrl: "https://example.com/doc",
   pageTitle: "Release plan",
@@ -26,8 +34,13 @@ const input = {
 
 describe("completion stream service", () => {
   it("scopes seed events and completes after the first terminal", async () => {
-    const text = "团队将依据评审结论推进核心功能开发，同时完成关键风险验证、接口联调与回归测试，并在本周内提交可供验收的稳定版本。"
-    const model = { streamSeed: vi.fn(async function* () { yield text }) }
+    const text =
+      "团队将依据评审结论推进核心功能开发，同时完成关键风险验证、接口联调与回归测试，并在本周内提交可供验收的稳定版本。"
+    const model = {
+      streamSeed: vi.fn(async function* () {
+        yield text
+      }),
+    }
     const service = createCompletionStreamService({ model })
     const events = []
 
@@ -45,7 +58,11 @@ describe("completion stream service", () => {
   })
 
   it("passes cancellation and converts provider failure to a request event", async () => {
-    const model = { streamSeed: vi.fn(() => { throw new Error("provider unavailable") }) }
+    const model = {
+      streamSeed: vi.fn(() => {
+        throw new Error("provider unavailable")
+      }),
+    }
     const service = createCompletionStreamService({ model })
     const abort = new AbortController()
     const events = []
@@ -58,7 +75,9 @@ describe("completion stream service", () => {
   it("accepts a naturally short seed without requesting a continuation", async () => {
     const initial = "a".repeat(44)
     const model = {
-      streamSeed: vi.fn(async function* () { yield initial }),
+      streamSeed: vi.fn(async function* () {
+        yield initial
+      }),
     }
     const service = createCompletionStreamService({ model })
     const events = []
@@ -71,38 +90,251 @@ describe("completion stream service", () => {
     expect(events.at(-1)?.event).toEqual({ type: "phase-complete", terminalCount: 1 })
   })
 
-  it("starts tool-enabled branch expansion after the seed terminal", async () => {
-    const seed = "团队将依据评审结论推进核心功能开发，同时完成关键风险验证、接口联调与回归测试，并在本周内提交可供验收的稳定版本。"
-    const expanded = ["甲", "乙", "丙", "丁"].map(mark => `${seed.slice(0, 18)}${mark}${"后续执行计划将明确负责人和完成时间并同步风险变化。".repeat(2)}`.slice(0, 70))
+  it("reveals preview deltas and terminals before the expansion provider ends", async () => {
+    const seed = "甲😀共同起点"
+    const allowTerminal = deferred()
+    const allowSecondCandidate = deferred()
+    let providerEnded = false
     const model = {
-      streamSeed: vi.fn(async function* () { yield seed }),
-      expand: vi.fn(async () => expanded),
+      streamSeed: vi.fn(async function* () {
+        yield seed
+      }),
+      streamExpansion: vi.fn(async function* () {
+        yield '{"text":"甲😀新分'
+        await allowTerminal.promise
+        yield '支"}\n'
+        await allowSecondCandidate.promise
+        yield '{"text":"甲😀另一分支"}\n'
+        providerEnded = true
+      }),
     }
     const service = createCompletionStreamService({ model })
-    const events = []
-    for await (const envelope of service.open(input)) events.push(envelope)
+    const events: any[] = []
+    const finished = (async () => {
+      for await (const envelope of service.open(input)) events.push(envelope)
+    })()
 
-    expect(model.expand).toHaveBeenCalledWith(
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          phase: "branch-expand",
+          event: { type: "append", candidateId: "branch-1", sequence: 1, text: "新分" },
+        }),
+      ),
+    )
+    expect(providerEnded).toBe(false)
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        phase: "branch-expand",
+        event: { type: "fork", candidateId: "branch-1", parentCandidateId: "seed", forkOffset: 2 },
+      }),
+    )
+    expect(events).not.toContainEqual(
+      expect.objectContaining({
+        event: expect.objectContaining({ type: "terminal", candidateId: "branch-1" }),
+      }),
+    )
+
+    allowTerminal.resolve()
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          phase: "branch-expand",
+          event: { type: "terminal", candidateId: "branch-1", sequence: 3 },
+        }),
+      ),
+    )
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        phase: "branch-expand",
+        event: { type: "append", candidateId: "branch-1", sequence: 2, text: "支" },
+      }),
+    )
+    expect(
+      events.some(
+        envelope => envelope.event.type === "fork" && envelope.event.candidateId === "branch-2",
+      ),
+    ).toBe(false)
+    expect(providerEnded).toBe(false)
+
+    allowSecondCandidate.resolve()
+    await finished
+
+    expect(model.streamExpansion).toHaveBeenCalledWith(
       expect.objectContaining({ seed }),
       expect.anything(),
       undefined,
     )
-    expect(events.some(envelope => envelope.phase === "branch-expand" && envelope.event.type === "fork")).toBe(true)
-    expect(events.at(-1)).toMatchObject({ phase: "branch-expand", event: { type: "phase-complete" } })
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        phase: "branch-expand",
+        event: { type: "fork", candidateId: "branch-2", parentCandidateId: "seed", forkOffset: 2 },
+      }),
+    )
+    expect(events.at(-1)).toMatchObject({
+      phase: "branch-expand",
+      event: { type: "phase-complete", terminalCount: 3 },
+    })
   })
 
   it("keeps short branch expansions as valid candidates", async () => {
     const seed = "A concise seed"
     const model = {
-      streamSeed: vi.fn(async function* () { yield seed }),
-      expand: vi.fn(async () => ["A short alternative"]),
+      streamSeed: vi.fn(async function* () {
+        yield seed
+      }),
+      streamExpansion: vi.fn(async function* () {
+        yield '{"text":"A short alternative"}\n'
+      }),
     }
     const service = createCompletionStreamService({ model })
     const events = []
 
     for await (const envelope of service.open(input)) events.push(envelope)
 
-    expect(events.some(envelope => envelope.phase === "branch-expand" && envelope.event.type === "fork")).toBe(true)
-    expect(events.at(-1)).toMatchObject({ phase: "branch-expand", event: { type: "phase-complete", terminalCount: 2 } })
+    expect(
+      events.some(envelope => envelope.phase === "branch-expand" && envelope.event.type === "fork"),
+    ).toBe(true)
+    expect(events.at(-1)).toMatchObject({
+      phase: "branch-expand",
+      event: { type: "phase-complete", terminalCount: 2 },
+    })
+  })
+
+  it("isolates malformed, empty, oversized, and duplicate terminal branches", async () => {
+    const seed = "seed"
+    const oversized = `seed ${"x".repeat(96)}`
+    const model = {
+      streamSeed: vi.fn(async function* () {
+        yield seed
+      }),
+      streamExpansion: vi.fn(async function* () {
+        yield [
+          '{"text":"seed"}',
+          "not-json",
+          '{"text":"seed distinct"}',
+          '{"text":"seed distinct"}',
+          '{"text":""}',
+          JSON.stringify({ text: oversized }),
+        ].join("\n") + "\n"
+      }),
+    }
+    const service = createCompletionStreamService({ model })
+    const events: any[] = []
+
+    for await (const envelope of service.open(input)) events.push(envelope)
+
+    expect(
+      events.filter(
+        envelope => envelope.phase === "branch-expand" && envelope.event.type === "terminal",
+      ),
+    ).toEqual([
+      expect.objectContaining({ event: expect.objectContaining({ candidateId: "branch-3" }) }),
+    ])
+    expect(
+      events
+        .filter(
+          envelope =>
+            envelope.phase === "branch-expand" && envelope.event.type === "candidate-error",
+        )
+        .map(envelope => envelope.event.candidateId),
+    ).toEqual(["branch-1", "branch-2", "branch-4", "branch-5", "branch-6"])
+    expect(events.at(-1)).toMatchObject({
+      phase: "branch-expand",
+      event: { type: "phase-complete", terminalCount: 2 },
+    })
+  })
+
+  it("stops expansion events after cancellation without retracting prior terminals", async () => {
+    const allowSecondCandidate = deferred()
+    const abort = new AbortController()
+    const model = {
+      streamSeed: vi.fn(async function* () {
+        yield "seed"
+      }),
+      streamExpansion: vi.fn(async function* () {
+        yield '{"text":"seed retained"}\n'
+        await allowSecondCandidate.promise
+        yield '{"text":"seed late"}\n'
+      }),
+    }
+    const service = createCompletionStreamService({ model })
+    const events: any[] = []
+    const finished = (async () => {
+      for await (const envelope of service.open(input, abort.signal)) events.push(envelope)
+    })()
+
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          event: expect.objectContaining({ type: "terminal", candidateId: "branch-1" }),
+        }),
+      ),
+    )
+    abort.abort()
+    allowSecondCandidate.resolve()
+    await finished
+
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        event: expect.objectContaining({ type: "terminal", candidateId: "branch-1" }),
+      }),
+    )
+    expect(
+      events.some(
+        envelope => "candidateId" in envelope.event && envelope.event.candidateId === "branch-2",
+      ),
+    ).toBe(false)
+  })
+
+  it("scopes expansion failures without removing the terminal seed", async () => {
+    const model = {
+      streamSeed: vi.fn(async function* () {
+        yield "seed"
+      }),
+      streamExpansion: vi.fn(async function* () {
+        throw new Error("expansion unavailable")
+      }),
+    }
+    const service = createCompletionStreamService({ model })
+    const events: any[] = []
+
+    for await (const envelope of service.open(input)) events.push(envelope)
+
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        phase: "fast-seed",
+        event: expect.objectContaining({ type: "terminal", candidateId: "seed" }),
+      }),
+    )
+    expect(events.at(-1)).toMatchObject({
+      phase: "branch-expand",
+      event: { type: "request-error", message: "expansion unavailable" },
+    })
+  })
+
+  it("assigns only branch-1 through branch-9 from parser candidate indexes", async () => {
+    const model = {
+      streamSeed: vi.fn(async function* () {
+        yield "seed"
+      }),
+      streamExpansion: vi.fn(async function* () {
+        yield Array.from({ length: 10 }, (_, index) =>
+          JSON.stringify({ text: `candidate ${index + 1}` }),
+        ).join("\n") + "\n"
+      }),
+    }
+    const service = createCompletionStreamService({ model })
+    const events: any[] = []
+
+    for await (const envelope of service.open(input)) events.push(envelope)
+
+    const terminalIds = events
+      .filter(envelope => envelope.phase === "branch-expand" && envelope.event.type === "terminal")
+      .map(envelope => envelope.event.candidateId)
+    expect(terminalIds).toEqual(Array.from({ length: 9 }, (_, index) => `branch-${index + 1}`))
+    expect(events.at(-1)).toMatchObject({
+      event: { type: "phase-complete", terminalCount: 10 },
+    })
   })
 })

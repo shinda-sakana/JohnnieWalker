@@ -35,7 +35,8 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
   return {
     apply(event: CompletionStreamEvent, currentRevision: number) {
       if (event.type === "candidate-start") {
-        if (event.baseRevision !== currentRevision || candidates.has(event.candidateId)) return false
+        if (event.baseRevision !== currentRevision || candidates.has(event.candidateId))
+          return false
         candidates.set(event.candidateId, {
           id: event.candidateId,
           text: "",
@@ -80,7 +81,7 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
         if (candidate) candidate.retained = false
         return Boolean(candidate)
       }
-      return true
+      return false
     },
     pruneByConsumedText(text: string) {
       for (const candidate of candidates.values()) {
@@ -92,9 +93,17 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
     list(): StreamingCandidate[] {
       return [...candidates.values()]
         .filter(candidate => candidate.retained)
-        .map(({ id, text, terminal, selectable, sourceRank }) => ({ id, text, terminal, selectable, sourceRank }))
-        .sort((left, right) =>
-          Array.from(right.text).length - Array.from(left.text).length || left.sourceRank - right.sourceRank,
+        .map(({ id, text, terminal, selectable, sourceRank }) => ({
+          id,
+          text,
+          terminal,
+          selectable,
+          sourceRank,
+        }))
+        .sort(
+          (left, right) =>
+            Array.from(right.text).length - Array.from(left.text).length ||
+            left.sourceRank - right.sourceRank,
         )
     },
     reset() {

@@ -5,6 +5,7 @@ import {
   type CompletionStreamRequest,
 } from "@browser-distill/shared"
 import { normalizeSeedStream } from "./completion-stream"
+import { parseExpansionJsonl } from "./completion-expansion-stream"
 import type { DistillDatabase } from "@browser-distill/db"
 
 type ExpansionTools = {
@@ -18,7 +19,11 @@ type ExpansionTools = {
 export function createCompletionStreamService(deps: {
   model: {
     streamSeed(prompt: string, signal?: AbortSignal): AsyncIterable<string>
-    expand?(input: { seed: string; pageContext?: CompletionStreamRequest["pageContext"] }, tools: ExpansionTools, signal?: AbortSignal): Promise<string[]>
+    streamExpansion?(
+      input: { seed: string; pageContext?: CompletionStreamRequest["pageContext"] },
+      tools: ExpansionTools,
+      signal?: AbortSignal,
+    ): AsyncIterable<string>
   }
   db?: DistillDatabase
 }) {
@@ -47,40 +52,149 @@ export function createCompletionStreamService(deps: {
           yield { ...scope, event }
         }
         yield { ...scope, event: { type: "phase-complete", terminalCount } }
-        if (terminalCount && deps.model.expand) {
+        if (terminalCount && deps.model.streamExpansion) {
           const expansionScope = { ...scope, phase: "branch-expand" as const }
           const page = input.pageContext
           const tools: ExpansionTools = {
             getPageOutline: () => page?.outline ?? [],
             readPageNode: ({ id }) => page?.nodes.find(node => node.id === id) ?? { ok: false },
-            searchPageText: ({ query }) => (page?.nodes ?? []).filter(node => node.text.toLowerCase().includes(query.toLowerCase())).slice(0, 10),
-            listKnowledgeSkills: () => (deps.db?.listDomainSkills() ?? []).map(skill => ({ id: skill.id, name: skill.name, domain: skill.domain, summary: skill.summary })),
+            searchPageText: ({ query }) =>
+              (page?.nodes ?? [])
+                .filter(node => node.text.toLowerCase().includes(query.toLowerCase()))
+                .slice(0, 10),
+            listKnowledgeSkills: () =>
+              (deps.db?.listDomainSkills() ?? []).map(skill => ({
+                id: skill.id,
+                name: skill.name,
+                domain: skill.domain,
+                summary: skill.summary,
+              })),
             readKnowledgeSkillFile: ({ skillId, path }) => {
               const skill = deps.db?.getDomainSkillById(skillId)
               const content = skill?.currentVersion.files[path]
-              return content ? { ok: true, skillId, skillVersionId: skill!.currentVersionId, path, content } : { ok: false, error: "Knowledge Skill file not found" }
+              return content
+                ? { ok: true, skillId, skillVersionId: skill!.currentVersionId, path, content }
+                : { ok: false, error: "Knowledge Skill file not found" }
             },
           }
           try {
-            const expanded = await deps.model.expand({ seed, pageContext: page }, tools, signal)
+            const parsed = parseExpansionJsonl(
+              deps.model.streamExpansion({ seed, pageContext: page }, tools, signal),
+            )
+            const branches = new Map<
+              number,
+              {
+                emittedText: string
+                forked: boolean
+                nextSequence: number
+                failed: boolean
+              }
+            >()
+            const terminalTexts = new Set([seed])
             let expandedCount = 0
             const seedPoints = Array.from(seed)
-            for (const [index, candidate] of expanded.entries()) {
-              const points = Array.from(candidate)
-              if (candidate === seed || points.length === 0 || points.length > 100) continue
-              let offset = 0
-              while (offset < seedPoints.length && offset < points.length && seedPoints[offset] === points[offset]) offset++
-              const candidateId = `branch-${index + 1}`
-              yield { ...expansionScope, event: { type: "fork", candidateId, parentCandidateId: "seed", forkOffset: offset } }
-              const suffix = points.slice(offset).join("")
-              if (suffix) yield { ...expansionScope, event: { type: "append", candidateId, sequence: 1, text: suffix } }
-              yield { ...expansionScope, event: { type: "terminal", candidateId, sequence: suffix ? 2 : 1 } }
-              expandedCount++
+            for await (const parsedEvent of parsed) {
+              if (signal?.aborted) return
+              if (parsedEvent.candidateIndex >= 9) continue
+              const candidateId = `branch-${parsedEvent.candidateIndex + 1}`
+              const branch = branches.get(parsedEvent.candidateIndex) ?? {
+                emittedText: "",
+                forked: false,
+                nextSequence: 1,
+                failed: false,
+              }
+              branches.set(parsedEvent.candidateIndex, branch)
+
+              if (parsedEvent.type === "candidate-error") {
+                if (!branch.failed) {
+                  branch.failed = true
+                  yield {
+                    ...expansionScope,
+                    event: { type: "candidate-error", candidateId, message: parsedEvent.message },
+                  }
+                }
+                continue
+              }
+              if (branch.failed) continue
+
+              const candidatePoints = Array.from(parsedEvent.text)
+              const failCandidate = (message: string) => {
+                branch.failed = true
+                return {
+                  ...expansionScope,
+                  event: { type: "candidate-error" as const, candidateId, message },
+                }
+              }
+              if (candidatePoints.length > 100) {
+                yield failCandidate("Expansion candidate exceeds 100 Unicode code points")
+                continue
+              }
+              if (parsedEvent.type === "terminal" && terminalTexts.has(parsedEvent.text)) {
+                yield failCandidate("Duplicate expansion candidate")
+                continue
+              }
+
+              if (!branch.forked) {
+                let offset = 0
+                while (
+                  offset < seedPoints.length &&
+                  offset < candidatePoints.length &&
+                  seedPoints[offset] === candidatePoints[offset]
+                )
+                  offset++
+                branch.forked = true
+                branch.emittedText = seedPoints.slice(0, offset).join("")
+                yield {
+                  ...expansionScope,
+                  event: {
+                    type: "fork",
+                    candidateId,
+                    parentCandidateId: "seed",
+                    forkOffset: offset,
+                  },
+                }
+              }
+
+              if (!parsedEvent.text.startsWith(branch.emittedText)) {
+                yield failCandidate("Expansion preview changed previously emitted text")
+                continue
+              }
+              const delta = parsedEvent.text.slice(branch.emittedText.length)
+              if (delta) {
+                yield {
+                  ...expansionScope,
+                  event: {
+                    type: "append",
+                    candidateId,
+                    sequence: branch.nextSequence++,
+                    text: delta,
+                  },
+                }
+                branch.emittedText = parsedEvent.text
+              }
+              if (parsedEvent.type === "terminal") {
+                yield {
+                  ...expansionScope,
+                  event: { type: "terminal", candidateId, sequence: branch.nextSequence++ },
+                }
+                terminalTexts.add(parsedEvent.text)
+                expandedCount++
+              }
             }
-            yield { ...expansionScope, event: { type: "phase-complete", terminalCount: terminalCount + expandedCount } }
+            if (!signal?.aborted)
+              yield {
+                ...expansionScope,
+                event: { type: "phase-complete", terminalCount: terminalCount + expandedCount },
+              }
           } catch (error) {
-            if (signal?.aborted) throw error
-            yield { ...expansionScope, event: { type: "request-error", message: error instanceof Error ? error.message : String(error) } }
+            if (signal?.aborted) return
+            yield {
+              ...expansionScope,
+              event: {
+                type: "request-error",
+                message: error instanceof Error ? error.message : String(error),
+              },
+            }
           }
         }
       } catch (error) {
