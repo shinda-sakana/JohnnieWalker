@@ -7,6 +7,7 @@ import type {
 } from "@browser-distill/shared"
 import { createCompletionMessageClient } from "./completion/message"
 import { createCompletionStreamClient } from "./completion/stream-port"
+import type { PreferenceSkillRecord } from "./preference-selection"
 
 const base = "http://127.0.0.1:3000/api"
 
@@ -50,6 +51,7 @@ export type DistillSession = {
 
 export const api = {
   health: () => request<{ ok: boolean }>("/health"),
+  skills: () => request<{ skills: PreferenceSkillRecord[] }>("/skills"),
   complete: createCompletionMessageClient(async message => {
     const response = await chrome.runtime.sendMessage(message)
     if (!response?.ok) throw new Error(response?.error ?? "补全请求失败")

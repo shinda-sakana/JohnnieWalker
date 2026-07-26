@@ -5,6 +5,12 @@ import { captureCurrentDocument } from "./src/document-capture"
 import { extractCurrentPage } from "./src/extract"
 import { uploadSnapshot } from "./src/snapshot-upload"
 import { Icon } from "./src/icon"
+import {
+  reconcilePreferenceSelection,
+  selectablePreferenceSkills,
+  togglePreferenceSkill,
+  type PreferenceSkillOption,
+} from "./src/preference-selection"
 import iconUrl from "url:./assets/icon.png"
 import "./style.css"
 
@@ -14,12 +20,33 @@ export default function Popup() {
   const [error, setError] = useState("")
   const [cards, setCards] = useState<KnowledgeCard[]>([])
   const [distillRequirement, setDistillRequirement] = useState("")
+  const [preferenceSkills, setPreferenceSkills] = useState<PreferenceSkillOption[]>([])
+  const [selectedPreferenceSkillIds, setSelectedPreferenceSkillIds] = useState<string[]>([])
+  const [skillsLoading, setSkillsLoading] = useState(true)
+  const [skillsError, setSkillsError] = useState("")
+
+  async function loadPreferenceSkills() {
+    setSkillsLoading(true)
+    setSkillsError("")
+    try {
+      const options = selectablePreferenceSkills((await api.skills()).skills)
+      setPreferenceSkills(options)
+      setSelectedPreferenceSkillIds(current => reconcilePreferenceSelection(current, options))
+    } catch (cause) {
+      setPreferenceSkills([])
+      setSelectedPreferenceSkillIds([])
+      setSkillsError(cause instanceof Error ? cause.message : "偏好选项加载失败")
+    } finally {
+      setSkillsLoading(false)
+    }
+  }
 
   useEffect(() => {
     api
       .health()
       .then(() => setOnline(true))
       .catch(() => setOnline(false))
+    void loadPreferenceSkills()
   }, [])
 
   async function openPanel() {
@@ -34,7 +61,10 @@ export default function Popup() {
     try {
       const capture = await captureCurrentDocument()
       try {
-        const session = await uploadSnapshot(capture, { distillRequirement: requirement })
+        const session = await uploadSnapshot(capture, {
+          distillRequirement: requirement,
+          selectedPreferenceSkillIds,
+        })
         void chrome.runtime
           .sendMessage({
             type: "distill-session-started",
@@ -47,7 +77,11 @@ export default function Popup() {
           throw snapshotError
         }
         const page = await extractCurrentPage()
-        const result = await api.distill({ ...page, distillRequirement: requirement })
+        const result = await api.distill({
+          ...page,
+          distillRequirement: requirement,
+          selectedPreferenceSkillIds,
+        })
         setCards(result.cards)
         void chrome.runtime.sendMessage({ type: "distill-complete", url: page.url }).catch(() => {})
       }
@@ -106,6 +140,49 @@ export default function Popup() {
           />
           <small className="character-count">{distillRequirement.length}/2000</small>
         </label>
+        <fieldset className="preference-field" disabled={busy || skillsLoading}>
+          <legend>
+            偏好选项 <small>可为空 · 仅本次蒸馏</small>
+          </legend>
+          {skillsLoading ? (
+            <p className="preference-state">正在加载偏好 Skills…</p>
+          ) : preferenceSkills.length ? (
+            <div className="preference-options">
+              {preferenceSkills.map(skill => (
+                <label key={skill.id}>
+                  <input
+                    type="checkbox"
+                    checked={selectedPreferenceSkillIds.includes(skill.id)}
+                    onChange={() =>
+                      setSelectedPreferenceSkillIds(current =>
+                        togglePreferenceSkill(current, skill.id),
+                      )
+                    }
+                  />
+                  <span>{skill.name}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="preference-state">暂无可用偏好 Skill，可直接无偏好蒸馏。</p>
+          )}
+          <div className="preference-meta">
+            <small>已选 {selectedPreferenceSkillIds.length} 项</small>
+            {selectedPreferenceSkillIds.length > 0 && (
+              <button type="button" className="inline-button" onClick={() => setSelectedPreferenceSkillIds([])}>
+                清空
+              </button>
+            )}
+          </div>
+          {skillsError && (
+            <div className="preference-load-error" role="status">
+              <span>偏好列表暂不可用，不影响无偏好蒸馏。</span>
+              <button type="button" className="inline-button" onClick={() => void loadPreferenceSkills()}>
+                重试
+              </button>
+            </div>
+          )}
+        </fieldset>
         <div className="panel-actions">
           <button className="primary" disabled={busy || !online} onClick={distill}>
             <span className="icon-label">

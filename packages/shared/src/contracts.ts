@@ -188,7 +188,7 @@ export const cardReconciliationResultSchema = z
   .object({ decisions: z.array(cardReconciliationDecisionSchema).min(1).max(12) })
   .strict()
 
-export type PageInput = z.infer<typeof pageInputSchema>
+export type PageInput = z.input<typeof pageInputSchema>
 export type KnowledgeCard = z.infer<typeof knowledgeCardSchema>
 export type KnowledgeCardVersion = z.infer<typeof knowledgeCardVersionSchema>
 export type CardSettings = z.infer<typeof cardSettingsSchema>
