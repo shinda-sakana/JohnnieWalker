@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const {
   agentGenerate,
   agentSettings,
+  agentStream,
   embedMany,
   embeddingModel,
   generateText,
@@ -11,6 +12,7 @@ const {
 } = vi.hoisted(() => ({
   agentGenerate: vi.fn(),
   agentSettings: { current: undefined as any },
+  agentStream: vi.fn(),
   embedMany: vi.fn(),
   embeddingModel: {},
   generateText: vi.fn(),
@@ -32,6 +34,9 @@ vi.mock("ai", () => ({
     generate(input: unknown) {
       return agentGenerate(input)
     }
+    stream(input: unknown) {
+      return agentStream(input)
+    }
   },
 }))
 
@@ -44,6 +49,7 @@ import { createDeepSeekFetch, createDeepSeekGateway } from "./model"
 describe("DeepSeek model gateway", () => {
   beforeEach(() => {
     agentGenerate.mockReset()
+    agentStream.mockReset()
     agentSettings.current = undefined
     generateText.mockReset()
     streamText.mockReset()
@@ -155,12 +161,12 @@ describe("DeepSeek model gateway", () => {
     expect(streamText.mock.calls[0][0]).not.toHaveProperty("tools")
   })
 
-  it("expands the seed with page-context and Knowledge Skill tools", async () => {
-    const candidates = ["甲", "乙", "丙", "丁"].map(
-      marker =>
-        `团队将依据评审结论推进核心功能开发，${marker}分支会明确负责人、验收边界和完成时间，并持续同步风险变化与后续行动。`,
-    )
-    agentGenerate.mockResolvedValue({ text: JSON.stringify({ candidates }) })
+  it("streams expansion chunks in order with page-context and Knowledge Skill tools", async () => {
+    async function* output() {
+      yield '{"text":"first branch"}\n'
+      yield '{"text":"second branch"}\n'
+    }
+    agentStream.mockResolvedValue({ textStream: output() })
     const abort = new AbortController()
     const toolbox = {
       getPageOutline: vi.fn(() => [["交付计划"]]),
@@ -170,13 +176,15 @@ describe("DeepSeek model gateway", () => {
       readKnowledgeSkillFile: vi.fn(() => ({ ok: false as const })),
     }
 
-    await expect(
-      createDeepSeekGateway("test-key").expand!(
-        { seed: candidates[0], pageContext: undefined },
-        toolbox,
-        abort.signal,
-      ),
-    ).resolves.toEqual(candidates)
+    const received: string[] = []
+    for await (const chunk of createDeepSeekGateway("test-key").streamExpansion!(
+      { seed: "seed completion", pageContext: undefined },
+      toolbox,
+      abort.signal,
+    ))
+      received.push(chunk)
+
+    expect(received).toEqual(['{"text":"first branch"}\n', '{"text":"second branch"}\n'])
 
     expect(Object.keys(agentSettings.current.tools)).toEqual([
       "getPageOutline",
@@ -185,7 +193,10 @@ describe("DeepSeek model gateway", () => {
       "listKnowledgeSkills",
       "readKnowledgeSkillFile",
     ])
-    expect(agentGenerate).toHaveBeenCalledWith(
+    expect(agentSettings.current.toolChoice).toBe("auto")
+    expect(agentSettings.current.stopWhen).toEqual({ kind: "step-count", count: 4 })
+    expect(agentSettings.current.instructions).toContain('{"text":"..."}')
+    expect(agentStream).toHaveBeenCalledWith(
       expect.objectContaining({ abortSignal: abort.signal }),
     )
   })
