@@ -65,6 +65,38 @@ describe("shared contracts", () => {
     })
   })
 
+  it("defaults manual preference selection to empty and deduplicates IDs", () => {
+    const base = {
+      title: "Docs",
+      url: "https://docs.example.com/guide",
+      content: "Readable technical documentation content",
+    }
+    expect(pageInputSchema.parse(base).selectedPreferenceSkillIds).toEqual([])
+    expect(
+      pageInputSchema.parse({
+        ...base,
+        selectedPreferenceSkillIds: ["skill-2", "skill-1", "skill-2"],
+      }).selectedPreferenceSkillIds,
+    ).toEqual(["skill-2", "skill-1"])
+  })
+
+  it("rejects malformed or oversized manual preference selections", () => {
+    const base = {
+      title: "Docs",
+      url: "https://docs.example.com/guide",
+      content: "Readable technical documentation content",
+    }
+    expect(
+      pageInputSchema.safeParse({ ...base, selectedPreferenceSkillIds: [""] }).success,
+    ).toBe(false)
+    expect(
+      pageInputSchema.safeParse({
+        ...base,
+        selectedPreferenceSkillIds: Array.from({ length: 51 }, (_, index) => `skill-${index}`),
+      }).success,
+    ).toBe(false)
+  })
+
   it("validates create, update, and unchanged preference decisions", () => {
     expect(
       preferenceReviewResultSchema.parse({

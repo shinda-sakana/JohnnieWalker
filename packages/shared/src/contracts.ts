@@ -6,6 +6,11 @@ export const pageInputSchema = z.object({
   content: z.string().trim().min(20).max(120_000),
   description: z.string().max(2_000).optional(),
   distillRequirement: z.string().trim().min(1).max(2_000).optional(),
+  selectedPreferenceSkillIds: z
+    .array(z.string().trim().min(1).max(200))
+    .max(50)
+    .transform(ids => [...new Set(ids)])
+    .default([]),
   classification: z
     .object({
       kind: z.string().trim().min(1).max(80),

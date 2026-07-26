@@ -333,6 +333,7 @@ describe("prompt builders", () => {
       requirement: "优先提取实现限制与失败边界",
       classification: { kind: "technical-docs", family: "article", confidence: 0.91 },
       domain: "example.com",
+      selectedSkillIds: ["skill-1"],
       skills: [{ id: "skill-1", name: "技术偏好", content: "优先提取实现细节" }],
     })
     expect(prompt).toContain("优先提取实现限制与失败边界")
@@ -344,6 +345,8 @@ describe("prompt builders", () => {
     expect(prompt).toContain("优先提取实现细节")
     expect(prompt).toMatch(/page text.*not.*preference evidence/is)
     expect(prompt).toMatch(/create.*update.*unchanged/is)
+    expect(prompt).toContain("# Skills selected for this distillation")
+    expect(prompt).toMatch(/contextual references.*not.*restrict/is)
   })
 
   it("defines a dense incremental editing contract for domain skills", () => {
