@@ -77,13 +77,15 @@ describe("extension icon", () => {
     for (const name of ["settings", "distill", "panel", "favorite", "like", "dislike"]) {
       expect(popup).toContain(`<Icon name="${name}" />`)
     }
-    for (const name of ["refresh", "diff", "document"]) {
-      expect(sidepanel).toContain(`<Icon name="${name}" />`)
-    }
     expect(options).toContain('<Icon name="settings" />')
     expect(popup.match(/aria-pressed=/g)).toHaveLength(3)
     expect(popup.match(/title=/g)).toHaveLength(3)
-    expect(sidepanel).toContain('title="刷新当前域名"')
+    expect(popup).toContain("编写文章")
+    expect(popup).not.toContain("打开知识侧边栏")
+    expect(popup).not.toContain("void openPanel().catch")
+    expect(sidepanel).toContain("实时预测补全")
+    expect(sidepanel).toContain("插入原位置")
+    expect(sidepanel).not.toContain("刷新当前域名")
   })
 
   it("maps every semantic name to the approved Ant Design outlined component", async () => {

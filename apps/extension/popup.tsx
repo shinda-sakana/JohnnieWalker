@@ -28,7 +28,6 @@ export default function Popup() {
   }
 
   async function distill() {
-    void openPanel().catch(() => {})
     setBusy(true)
     setError("")
     const requirement = distillRequirement.trim() || undefined
@@ -117,7 +116,7 @@ export default function Popup() {
           <button className="secondary" onClick={openPanel}>
             <span className="icon-label">
               <Icon name="panel" />
-              打开知识侧边栏
+              编写文章
             </span>
           </button>
         </div>

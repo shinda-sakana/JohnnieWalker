@@ -1,189 +1,26 @@
-import { useEffect, useState } from "react"
-import { api, type DistillSession, type DomainSkillPreview } from "./api"
-import { sessionStatusView } from "./session-status"
-import { Icon } from "./icon"
+import { useEffect, useMemo, useState } from "react"
+import type { WritingTask } from "@browser-distill/shared"
+import { activeWritingTaskCount, applyWritingEvent, taskActions, type WritingCardState } from "./sidepanel-model"
+import { createWritingTaskClient } from "./writing/task-client"
+import { readCompletionEnabled, setCompletionEnabled } from "./writing/settings"
 import "./sidepanel.css"
 
-export default function SidePanel() {
-  const [domain, setDomain] = useState("")
-  const [skills, setSkills] = useState<DomainSkillPreview[]>([])
-  const [selected, setSelected] = useState("")
-  const [mode, setMode] = useState<"diff" | "document">("diff")
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
-  const [sessionId, setSessionId] = useState("")
-  const [session, setSession] = useState<DistillSession>()
+const client = createWritingTaskClient()
+const labels: Record<WritingTask["status"], string> = { preparing:"正在准备页面上下文",researching:"正在探索知识 Skills",generating:"正在编写正文",completed:"已完成",failed:"生成失败",cancelled:"已取消" }
 
-  async function refresh(url?: string) {
-    setLoading(true)
-    setError("")
-    try {
-      if (!url) {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-        url = tab.url
-      }
-      if (!url || !/^https?:/.test(url)) {
-        setDomain("")
-        setSkills([])
-        return
-      }
-      const result = await api.domainSkills(url)
-      setDomain(result.domain)
-      setSkills(result.skills)
-      setSelected(current =>
-        result.skills.some(item => item.id === current) ? current : (result.skills[0]?.id ?? ""),
-      )
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "加载失败")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    void refresh()
-    const activated = () => void refresh()
-    const updated = (_: number, change: { url?: string }, tab: chrome.tabs.Tab) => {
-      if (change.url && tab.active) void refresh(change.url)
-    }
-    const message = (value: any) => {
-      if (value?.type === "distill-session-started") {
-        setSessionId(value.sessionId)
-        setSession({ status: "queued", phase: "Queued", toolCalls: 0, characters: 0 })
-      }
-      if (value?.type === "distill-complete") void refresh(value.url)
-    }
-    chrome.tabs.onActivated.addListener(activated)
-    chrome.tabs.onUpdated.addListener(updated)
-    chrome.runtime.onMessage.addListener(message)
-    return () => {
-      chrome.tabs.onActivated.removeListener(activated)
-      chrome.tabs.onUpdated.removeListener(updated)
-      chrome.runtime.onMessage.removeListener(message)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!sessionId) return
-    let stopped = false
-    const poll = async () => {
-      try {
-        const result = await api.session(sessionId)
-        if (stopped) return
-        setSession(result.session)
-        if (result.session.status === "succeeded") await refresh()
-        if (!sessionStatusView(result.session).terminal) window.setTimeout(poll, 900)
-      } catch (cause) {
-        if (!stopped) setError(cause instanceof Error ? cause.message : "读取进度失败")
-      }
-    }
-    void poll()
-    return () => {
-      stopped = true
-    }
-  }, [sessionId])
-
-  const skill = skills.find(item => item.id === selected)
-  const status = session ? sessionStatusView(session) : undefined
-
-  return (
-    <main className="sidepanel-shell">
-      <header className="panel-header">
-        <div>
-          <span className="eyebrow">{domain || "当前标签页"}</span>
-          <h1>萃取知识</h1>
-        </div>
-        <button
-          className="icon-button icon-only"
-          onClick={() => refresh()}
-          aria-label="刷新当前域名"
-          title="刷新当前域名"
-        >
-          <Icon name="refresh" />
-        </button>
-      </header>
-
-      {status && (
-        <section className={`session-status ${session?.status ?? ""}`} aria-live="polite">
-          <span className="status-line">
-            <i aria-hidden="true" />
-            <strong>{status.label}</strong>
-          </span>
-          <span>{status.detail}</span>
-        </section>
-      )}
-
-      {skills.length > 1 && (
-        <label className="skill-select">
-          <span>当前 Skill</span>
-          <select value={selected} onChange={event => setSelected(event.target.value)}>
-            {skills.map(item => (
-              <option value={item.id} key={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-
-      <nav className="view-tabs" aria-label="知识查看方式">
-        <button className={mode === "diff" ? "active" : ""} onClick={() => setMode("diff")}>
-          <span className="icon-label">
-            <Icon name="diff" />
-            本次变化
-          </span>
-        </button>
-        <button className={mode === "document" ? "active" : ""} onClick={() => setMode("document")}>
-          <span className="icon-label">
-            <Icon name="document" />
-            当前文档
-          </span>
-        </button>
-      </nav>
-
-      {loading && (
-        <div className="skeleton" aria-label="加载中">
-          <i />
-          <i />
-          <i />
-        </div>
-      )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {!loading && !skill && !session && (
-        <div className="empty">
-          <strong>这个域名还没有知识 Skill</strong>
-          <p>点击扩展弹窗中的“开始蒸馏”，创建第一份可持续迭代的知识文档。</p>
-        </div>
-      )}
-
-      {skill && (
-        <section className="skill-view">
-          <div className="skill-title">
-            <span className="document-mark" aria-hidden="true">
-              S
-            </span>
-            <div>
-              <h2>{skill.name}</h2>
-              <p>{skill.summary}</p>
-            </div>
-          </div>
-          {mode === "document" ? (
-            <pre className="markdown-text">{skill.expandedMarkdown}</pre>
-          ) : (
-            <pre className="diff">
-              {skill.latestDiff.map((part, index) => (
-                <span className={part.type} key={index}>
-                  {part.value}
-                </span>
-              ))}
-            </pre>
-          )}
-        </section>
-      )}
-    </main>
-  )
+export default function SidePanel(){
+ const [requirement,setRequirement]=useState(""),[cards,setCards]=useState<WritingCardState[]>([]),[tab,setTab]=useState<chrome.tabs.Tab>(),[completionEnabled,setCompletionState]=useState(false),[anchorValidity,setAnchorValidity]=useState<Record<string,boolean>>({}),[error,setError]=useState("")
+ const tasks=cards.map(card=>card.task),activeCount=activeWritingTaskCount(tasks)
+ const refresh=async()=>{const [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});setTab(activeTab);if(!activeTab.url?.startsWith("http")||activeTab.id===undefined){setCards([]);return}const history=await client.list(activeTab.url);setCards(history.map(task=>({task,lastSequence:0,edited:false})));const validity:Record<string,boolean>={};await Promise.all(history.map(async task=>{if(task.originatingTabId!==activeTab.id||task.status!=="completed")return;try{validity[task.id]=Boolean((await client.checkAnchor(activeTab.id!,task.anchor.anchorId))?.ok)}catch{validity[task.id]=false}}));setAnchorValidity(validity)}
+ useEffect(()=>{void readCompletionEnabled().then(setCompletionState);void refresh().catch(cause=>setError(cause instanceof Error?cause.message:String(cause)))},[])
+ const subscribedIds=useMemo(()=>cards.filter(card=>["preparing","researching","generating"].includes(card.task.status)).map(card=>card.task.id).sort().join(","),[cards])
+ useEffect(()=>{if(!subscribedIds)return;const dispose=subscribedIds.split(",").map(id=>client.subscribe(id,event=>setCards(current=>current.map(card=>card.task.id===id?applyWritingEvent(card,event):card))));return()=>dispose.forEach(stop=>stop())},[subscribedIds])
+ const start=async()=>{const value=requirement.trim();if(!value||tab?.id===undefined||!tab.url)return;setError("");try{const captured=await client.captureAnchor(tab.id);if(!captured?.ok)throw new Error(captured?.reason??"请先把光标放在可编辑文本中");const task=await client.create({pageUrl:tab.url,pageTitle:tab.title??"Document",originatingTabId:tab.id,requirement:value,anchor:captured.anchor,documentContext:captured.documentContext});setCards(current=>[{task,lastSequence:0,edited:false},...current]);setAnchorValidity(current=>({...current,[task.id]:true}));setRequirement("")}catch(cause){setError(cause instanceof Error?cause.message:String(cause))}}
+ const replaceTask=(task:WritingTask,edited=false)=>setCards(current=>current.map(card=>card.task.id===task.id?{...card,task,edited:edited||card.edited}:card))
+ return <main className="writing-shell"><header className="writing-header"><div><span>Writing workspace</span><h1>编写文章</h1></div><label className="completion-toggle"><input type="checkbox" checked={completionEnabled} onChange={async event=>{const enabled=event.target.checked;setCompletionState(enabled);await setCompletionEnabled(undefined,enabled)}}/>实时预测补全</label></header>
+ <section className="composer"><textarea value={requirement} maxLength={10000} rows={5} onChange={event=>setRequirement(event.target.value)} placeholder="描述写作需求，例如：结合当前段落和已有知识，写一份完整的牛肉产业供需分析"/><div className="composer-footer"><span>{activeCount}/3 个任务运行中</span><button disabled={!requirement.trim()||activeCount>=3||tab?.id===undefined} onClick={start}>开始生成</button></div>{error&&<p className="panel-error" role="alert">{error}</p>}</section>
+ <section className="task-stream">{cards.length===0&&<div className="writing-empty"><strong>还没有写作任务</strong><p>把光标放在文章中，描述需求后开始生成。</p></div>}{cards.map(card=>{const task=card.task,actions=taskActions(task,{anchorValid:anchorValidity[task.id]===true});return <article className="writing-card" key={task.id}><header><div><span className={`status-dot ${task.status}`}/><strong>{labels[task.status]}</strong></div><time>{new Date(task.createdAt).toLocaleString()}</time></header><p className="task-requirement">{task.requirement}</p>
+ {task.research.calls.length>0&&<details><summary>知识探索 · {task.research.calls.length} 步</summary><ol>{task.research.calls.map((call,index)=><li key={index}>{call.type==="search"?`搜索：${call.query}`:call.type==="read"?`读取 Skill：${call.skillId}`:`完成研究：${call.reason}`}</li>)}</ol></details>}
+ {task.status==="completed"?<textarea className="draft-editor" value={task.editedText} onChange={event=>replaceTask({...task,editedText:event.target.value},true)} onBlur={()=>void client.update(task.id,task.editedText).then(updated=>replaceTask(updated,true)).catch(cause=>setError(String(cause)))}/>:<pre className={`draft-preview ${task.draft?"":"placeholder"}`}>{task.draft||labels[task.status]}</pre>}{task.error&&<p className="task-error">{task.error}</p>}{task.status==="completed"&&!anchorValidity[task.id]&&<p className="anchor-warning">原光标位置已失效，只能复制结果。</p>}
+ <footer className="task-actions">{actions.includes("insert")&&<button onClick={async()=>{if(tab?.id===undefined)return;try{const saved=await client.update(task.id,task.editedText),result=await client.insert(tab.id,task.anchor.anchorId,saved.editedText);if(!result?.ok)throw new Error(result?.reason??"插入失败");replaceTask({...saved,anchorConsumed:true,insertable:false},true);setAnchorValidity(current=>({...current,[task.id]:false}))}catch(cause){setError(cause instanceof Error?cause.message:String(cause))}}}>插入原位置</button>}{actions.includes("copy")&&<button onClick={()=>navigator.clipboard.writeText(task.editedText||task.draft)}>复制</button>}{actions.includes("cancel")&&<button onClick={()=>void client.cancel(task.id).then(replaceTask)}>取消</button>}{actions.includes("retry")&&<button onClick={()=>void client.retry(task.id).then(replaceTask)}>重试</button>}{actions.includes("delete")&&<button className="danger" onClick={async()=>{if(!confirm("删除这个写作任务？"))return;await client.delete(task.id);setCards(current=>current.filter(item=>item.task.id!==task.id))}}>删除</button>}</footer></article>})}</section></main>
 }
