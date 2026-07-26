@@ -12,6 +12,20 @@ describe("streaming trie assembler", () => {
     expect(assembler.list()[0]).toMatchObject({ terminal: true, selectable: true })
   })
 
+  it("makes a non-empty short terminal candidate selectable", () => {
+    const assembler = createStreamingTrieAssembler()
+    assembler.apply({ type: "candidate-start", candidateId: "short", baseRevision: 1 }, 1)
+    assembler.apply({ type: "append", candidateId: "short", sequence: 1, text: "简短推荐" }, 1)
+    assembler.apply({ type: "terminal", candidateId: "short", sequence: 2 }, 1)
+
+    expect(assembler.list()[0]).toMatchObject({
+      id: "short",
+      text: "简短推荐",
+      terminal: true,
+      selectable: true,
+    })
+  })
+
   it("forks at Unicode code-point offsets and ignores duplicate sequences", () => {
     const assembler = createStreamingTrieAssembler()
     assembler.apply({ type: "candidate-start", candidateId: "c1", baseRevision: 2 }, 2)

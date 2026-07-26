@@ -26,7 +26,7 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
       if (value === null) {
         candidate.terminal = true
         const length = Array.from(candidate.text).length
-        candidate.selectable = length >= 50 && length <= 100
+        candidate.selectable = length > 0 && length <= 100
       } else candidate.text += value
       candidate.nextSequence++
     }
