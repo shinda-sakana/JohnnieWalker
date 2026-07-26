@@ -59,14 +59,45 @@ export function createLiveTreeClient(options: {
     return startPromise
   }
 
+  const recapture = async (current: LiveTreeState, waitForRender = false) => {
+    if (waitForRender)
+      await (options.waitForRender?.() ?? new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+    const capture = await options.capture()
+    const refreshed = await unwrap<LiveTreeState>(options.runtime.sendMessage({
+      type: "live-tree-replace", navigationKey: options.navigationKey, capture,
+    }))
+    if (refreshed.treeId !== current.treeId)
+      throw new Error("Live tree identity changed during same-tab recapture")
+    state = refreshed
+    observer?.disconnect()
+    observer = options.createObserver?.(refreshed) ?? observer
+    observer?.start()
+    return refreshed
+  }
+
   const flush = async () => {
     await start()
     const patches: LiveTreePatch[] = await observer!.flush()
-    if (patches.length) state = await unwrap(options.runtime.sendMessage({
-      type: "live-tree-patch",
-      navigationKey: options.navigationKey,
-      patches,
-    }))
+    if (patches.length) {
+      const previous = state!
+      try {
+        state = await unwrap(options.runtime.sendMessage({
+          type: "live-tree-patch",
+          navigationKey: options.navigationKey,
+          patches,
+        }))
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (!message.includes("Live tree node not found:")) throw error
+        state = await recapture(previous, true)
+        diagnostic("tree-flush-recovered", {
+          treeId: state.treeId,
+          previousVersion: previous.version,
+          treeVersion: state.version,
+          nodeCount: Object.keys(state.nodes).length,
+        })
+      }
+    }
     diagnostic("tree-flush", {
       treeId: state!.treeId, treeVersion: state!.version, patchCount: patches.length,
     })
@@ -104,15 +135,7 @@ export function createLiveTreeClient(options: {
 
       options.onRefresh?.("start", { treeVersion: current.version })
       diagnostic("tree-refresh-start", { treeId: current.treeId, treeVersion: current.version })
-      await (options.waitForRender?.() ?? new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
-      const capture = await options.capture()
-      current = await unwrap(options.runtime.sendMessage({
-        type: "live-tree-replace", navigationKey: options.navigationKey, capture,
-      }))
-      state = current
-      observer?.disconnect()
-      observer = options.createObserver?.(current) ?? observer
-      observer?.start()
+      current = await recapture(current, true)
       options.onRefresh?.("complete", { treeVersion: current.version, nodeCount: Object.keys(current.nodes).length })
       diagnostic("tree-refresh-complete", { treeId: current.treeId, treeVersion: current.version, nodeCount: Object.keys(current.nodes).length })
       return locate()

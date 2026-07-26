@@ -2,6 +2,54 @@ import { describe, expect, it, vi } from "vitest"
 import { createLiveTreeClient } from "./client"
 
 describe("live-tree content client", () => {
+  it("recaptures the same tree when a React mutation batch references a removed node", async () => {
+    const initial = { treeId: "tree", version: 4, rootId: "root", title: "Doc", url: "https://example.com", nodes: { root: { id: "root", childIds: [], domPath: [], tag: "body", attributes: {}, directText: "", aggregateText: "", stats: { childCount: 0, textChars: 0 } } } }
+    const refreshed = { ...initial, version: 5 }
+    const diagnostics = vi.fn()
+    const staleObserver = {
+      start: vi.fn(), disconnect: vi.fn(),
+      flush: vi.fn(async () => [{ type: "updateText", nodeId: "removed", directText: "late" }] as any),
+    }
+    const replacementObserver = { start: vi.fn(), disconnect: vi.fn(), flush: vi.fn(async () => []) }
+    const sendMessage = vi.fn(async (message: any) => {
+      if (message.type === "live-tree-initialize") return { ok: true, value: initial }
+      if (message.type === "live-tree-patch") return { ok: false, error: "Live tree node not found: removed" }
+      if (message.type === "live-tree-replace") return { ok: true, value: refreshed }
+      return { ok: true, value: {} }
+    })
+    const client = createLiveTreeClient({
+      navigationKey: "nav",
+      capture: async () => ({ title: "Doc", url: "https://example.com", metadata: {}, root: { tag: "body" } }),
+      runtime: { sendMessage }, observer: staleObserver,
+      createObserver: () => replacementObserver,
+      waitForRender: async () => undefined,
+      diagnostic: diagnostics,
+    })
+
+    await expect(client.flush()).resolves.toMatchObject({ treeId: "tree", version: 5 })
+    expect(staleObserver.disconnect).toHaveBeenCalledOnce()
+    expect(replacementObserver.start).toHaveBeenCalledOnce()
+    expect(diagnostics).toHaveBeenCalledWith("tree-flush-recovered", expect.objectContaining({
+      treeId: "tree", previousVersion: 4, treeVersion: 5,
+    }))
+  })
+
+  it("does not hide unrelated live-tree patch failures", async () => {
+    const initial = { treeId: "tree", version: 1, rootId: "root", title: "Doc", url: "https://example.com", nodes: { root: { id: "root", childIds: [], domPath: [], tag: "body", attributes: {}, directText: "", aggregateText: "", stats: { childCount: 0, textChars: 0 } } } }
+    const sendMessage = vi.fn(async (message: any) => message.type === "live-tree-initialize"
+      ? { ok: true, value: initial }
+      : { ok: false, error: "Database unavailable" })
+    const client = createLiveTreeClient({
+      navigationKey: "nav",
+      capture: async () => ({ title: "Doc", url: "https://example.com", metadata: {}, root: { tag: "body" } }),
+      runtime: { sendMessage },
+      observer: { start: vi.fn(), disconnect: vi.fn(), flush: async () => [{ type: "updateText", nodeId: "root", directText: "changed" }] },
+    })
+
+    await expect(client.flush()).rejects.toThrow("Database unavailable")
+    expect(sendMessage.mock.calls.some(([message]) => message.type === "live-tree-replace")).toBe(false)
+  })
+
   it("does not throw when release runs after the extension context is invalidated", async () => {
     const client = createLiveTreeClient({
       navigationKey: "nav",
