@@ -16,19 +16,29 @@ export type PopupRow = {
   active: boolean
   position: number
   size: number
+  selectable: boolean
+  generating: boolean
+}
+
+export type PopupCandidate = CompleteCandidate & {
+  selectable?: boolean
+  generating?: boolean
 }
 
 export function toPopupRows(
-  candidates: CompleteCandidate[],
+  candidates: PopupCandidate[],
   highlightedEdgeId?: string,
 ): PopupRow[] {
   return candidates.map((candidate, index) => ({
     id: candidate.id,
     text: candidate.text,
-    shortcut: index < 3 ? String(index + 1) : undefined,
+    shortcut:
+      index < 3 && candidate.selectable !== false ? String(index + 1) : undefined,
     active: candidate.id === highlightedEdgeId,
     position: index + 1,
     size: candidates.length,
+    selectable: candidate.selectable !== false,
+    generating: candidate.generating === true,
   }))
 }
 
@@ -51,7 +61,7 @@ export function layoutPopup(
 
 export type CompletionPopup = {
   show(
-    candidates: CompleteCandidate[],
+    candidates: PopupCandidate[],
     highlightedEdgeId: string | undefined,
     caret: Rectangle,
   ): void
@@ -130,6 +140,7 @@ export function createCompletionPopup(callbacks: {
         item.dataset.edgeId = row.id
         item.setAttribute("role", "option")
         item.setAttribute("aria-selected", String(row.active))
+        item.setAttribute("aria-disabled", String(!row.selectable))
         item.setAttribute("aria-posinset", String(row.position))
         item.setAttribute("aria-setsize", String(row.size))
         const shortcut = document.createElement("span")
@@ -139,10 +150,17 @@ export function createCompletionPopup(callbacks: {
         text.textContent = row.text
         item.append(shortcut, text)
         item.addEventListener("pointerdown", event => {
+          if (!row.selectable) return
           event.preventDefault()
           callbacks.restoreSelection?.()
           callbacks.onSelect(row.id)
         })
+        if (row.generating) {
+          const marker = document.createElement("span")
+          marker.className = "generating"
+          marker.textContent = "…"
+          text.append(marker)
+        }
         list.append(item)
       }
       const help = document.createElement("div")

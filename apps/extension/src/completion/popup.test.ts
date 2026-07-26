@@ -25,6 +25,16 @@ describe("completion popup", () => {
     expect(rows[3]).toMatchObject({ active: true, position: 4, size: 4 })
   })
 
+  it("shows generating candidates without enabling their shortcuts", () => {
+    const rows = toPopupRows([
+      { ...candidates[0], selectable: false, generating: true },
+      { ...candidates[1], selectable: true, generating: false },
+    ], "edge-0")
+
+    expect(rows[0]).toMatchObject({ selectable: false, generating: true, shortcut: undefined })
+    expect(rows[1]).toMatchObject({ selectable: true, shortcut: "2" })
+  })
+
   it("prefers above the caret and clamps to the viewport", () => {
     expect(
       layoutPopup(
