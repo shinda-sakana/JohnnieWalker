@@ -136,4 +136,20 @@ describe("native editor adapter", () => {
     adapter.detect(second as never)
     expect(adapter.binding?.()).toBe(second)
   })
+
+  it("exposes a stable page structure for the bound native editor", () => {
+    const target = input({ value: "Introduction\nImplementation details\nRisks" })
+    const adapter = createNativeControlAdapter()
+    adapter.detect(target as never)
+
+    const first = adapter.readPageStructure?.()
+    const second = adapter.readPageStructure?.()
+
+    expect(first).toMatchObject({
+      activeNodeId: expect.any(String),
+      caretBefore: expect.any(String),
+      nodes: [expect.objectContaining({ text: "Introduction\nImplementation details\nRisks" })],
+    })
+    expect(second?.nodes[0]?.id).toBe(first?.nodes[0]?.id)
+  })
 })

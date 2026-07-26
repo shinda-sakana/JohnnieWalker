@@ -24,9 +24,11 @@ export interface EditorAdapter {
   binding?(): EventTarget | undefined
   isSelectionCollapsed?(): boolean
   readContext(): EditorContext | undefined
+  readPageStructure?(): PageStructure | undefined
   getCaretRect(): DOMRect | undefined
   fingerprint(): string | undefined
   insertText(text: string): InsertionResult
   verifyInsertion(text: string): boolean
   observe(listener: (change: EditorChange) => void): () => void
 }
+import type { PageStructure } from "./page-context"

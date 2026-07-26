@@ -77,6 +77,18 @@ export function createNativeControlAdapter(
         blocks: nearbyBlocks(control.value, control.selectionStart),
       }
     },
+    readPageStructure() {
+      if (!control || control.selectionStart === null || control.selectionEnd === null) return
+      const pageTitle = typeof document === "undefined" ? "Document" : document.title
+      const id = `native:${objectId(control)}`
+      return {
+        pageTitle,
+        activeNodeId: id,
+        caretBefore: control.value.slice(0, control.selectionStart).slice(-4_000),
+        caretAfter: control.value.slice(control.selectionEnd).slice(0, 2_000),
+        nodes: [{ id, path: [pageTitle, "Editor"], text: control.value.slice(0, 8_000) }],
+      }
+    },
     getCaretRect() {
       return control?.getBoundingClientRect()
     },
@@ -184,6 +196,46 @@ export function createContentEditableAdapter(options: ContentEditableOptions = {
     binding: () => root,
     isSelectionCollapsed: () => Boolean(selectionRange()?.collapsed),
     readContext: context,
+    readPageStructure() {
+      if (!root) return
+      const pageTitle = documentObject?.title ?? "Document"
+      const elements = root.children.length
+        ? Array.from(root.children).filter((child): child is HTMLElement => child instanceof HTMLElement)
+        : [root]
+      const nodes = elements.map((element, index) => {
+        const text = (element.innerText || element.textContent || "").slice(0, 8_000)
+        const stable =
+          element.id ||
+          element.dataset.blockId ||
+          element.dataset.nodeId ||
+          `${objectId(root!)}:${index}`
+        return {
+          id: `contenteditable:${stable}`,
+          path: [pageTitle, text.trim().slice(0, 80) || `Block ${index + 1}`],
+          text,
+        }
+      })
+      const range = selectionRange()
+      const activeElement =
+        range?.startContainer instanceof Element
+          ? range.startContainer
+          : range?.startContainer.parentElement
+      const activeIndex = Math.max(
+        0,
+        elements.findIndex(
+          element =>
+            element === activeElement || Boolean(activeElement && element.contains(activeElement)),
+        ),
+      )
+      const value = context()
+      return {
+        pageTitle,
+        nodes,
+        activeNodeId: nodes[activeIndex]?.id,
+        caretBefore: value?.before.slice(-4_000) ?? "",
+        caretAfter: value?.after.slice(0, 2_000) ?? "",
+      }
+    },
     getCaretRect() {
       const range = selectionRange()
       const rectangle = range?.getBoundingClientRect()
