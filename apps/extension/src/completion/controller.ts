@@ -121,9 +121,13 @@ export function createCompletionController(deps: {
         break
       }
       case "render-popup": {
-        debug("popup", "show", { edgeCount: effect.edges.length, highlightedEdgeId: effect.highlightedEdgeId })
+        debug("popup", "show", {
+          candidateCount: effect.candidates.length,
+          highlightedEdgeId: effect.highlightedEdgeId,
+        })
         const caret = adapter?.getCaretRect()
-        if (caret) deps.popup.show(effect.edges, effect.highlightedEdgeId, caret)
+        if (caret)
+          deps.popup.show(effect.candidates, effect.highlightedEdgeId, caret)
         else deps.popup.close()
         break
       }

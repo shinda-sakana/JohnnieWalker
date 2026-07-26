@@ -1,11 +1,11 @@
 import {
   buildTrie,
   consumeText,
-  listCompressedEdges,
+  listCompleteCandidates,
   mergeCandidates,
   needsExpansion,
-  selectEdge,
-  type CompressedEdge,
+  selectCandidate,
+  type CompleteCandidate,
   type TrieNode,
 } from "./trie"
 
@@ -27,7 +27,11 @@ export type CompletionEffect =
   | { type: "request-prediction"; anchor: string; revision: number }
   | { type: "render-loading" }
   | { type: "insert-text"; text: string; edgeId: string }
-  | { type: "render-popup"; edges: CompressedEdge[]; highlightedEdgeId?: string }
+  | {
+      type: "render-popup"
+      candidates: CompleteCandidate[]
+      highlightedEdgeId?: string
+    }
   | { type: "close-popup" }
 
 export type CompletionEvent =
@@ -74,7 +78,7 @@ const close = (state: CompletionState): CompletionState => ({
 function choose(state: CompletionState, edgeId: string) {
   if (!state.trie || state.phase !== "showing" || state.composing)
     return { state, effects: [] as CompletionEffect[] }
-  const selected = selectEdge(state.trie, edgeId)
+  const selected = selectCandidate(state.trie, edgeId)
   return {
     state: {
       ...state,
@@ -92,16 +96,18 @@ function choose(state: CompletionState, edgeId: string) {
 }
 
 function render(state: CompletionState, trie: TrieNode) {
-  const edges = listCompressedEdges(trie)
-  const highlightedEdgeId = edges.some(edge => edge.id === state.highlightedEdgeId)
+  const candidates = listCompleteCandidates(trie)
+  const highlightedEdgeId = candidates.some(
+    candidate => candidate.id === state.highlightedEdgeId,
+  )
     ? state.highlightedEdgeId
-    : edges[0]?.id
+    : candidates[0]?.id
   return {
     state: { ...state, phase: "showing" as const, trie, highlightedEdgeId },
     effects: [
       {
         type: "render-popup",
-        edges,
+        candidates,
         highlightedEdgeId,
       } satisfies CompletionEffect,
     ],
@@ -230,20 +236,23 @@ export function reduceCompletion(
       }
     }
     case "digit-pressed": {
-      const edge = state.trie ? listCompressedEdges(state.trie)[event.digit - 1] : undefined
-      return edge ? choose(state, edge.id) : { state, effects: [] }
+      const candidate = state.trie
+        ? listCompleteCandidates(state.trie)[event.digit - 1]
+        : undefined
+      return candidate ? choose(state, candidate.id) : { state, effects: [] }
     }
     case "move-highlight": {
       if (!state.trie || state.phase !== "showing" || state.composing)
         return { state, effects: [] }
-      const edges = listCompressedEdges(state.trie)
-      if (!edges.length) return { state, effects: [] }
+      const candidates = listCompleteCandidates(state.trie)
+      if (!candidates.length) return { state, effects: [] }
       const current = Math.max(
         0,
-        edges.findIndex(edge => edge.id === state.highlightedEdgeId),
+        candidates.findIndex(candidate => candidate.id === state.highlightedEdgeId),
       )
-      const nextIndex = (current + event.direction + edges.length) % edges.length
-      const next = { ...state, highlightedEdgeId: edges[nextIndex].id }
+      const nextIndex =
+        (current + event.direction + candidates.length) % candidates.length
+      const next = { ...state, highlightedEdgeId: candidates[nextIndex].id }
       return render(next, state.trie)
     }
     case "confirm-highlighted":

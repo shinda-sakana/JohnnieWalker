@@ -100,6 +100,25 @@ describe("completion session", () => {
     })
   })
 
+  it("renders complete remaining candidates after matching manual input", () => {
+    const showing = showSpecificCandidates(["project alpha ending", "project beta ending"])
+    const matched = reduceCompletion(showing, {
+      type: "external-input-matched",
+      text: "project ",
+      anchor: "editor:after-prefix",
+    })
+
+    expect(matched.effects).toContainEqual(
+      expect.objectContaining({
+        type: "render-popup",
+        candidates: [
+          expect.objectContaining({ text: "alpha ending" }),
+          expect.objectContaining({ text: "beta ending" }),
+        ],
+      }),
+    )
+  })
+
   it("treats mismatch and an empty trie as delayed reprediction", () => {
     const showing = showSpecificCandidates(["项目验证", "项目交付"])
     const mismatch = reduceCompletion(showing, {
@@ -118,7 +137,7 @@ describe("completion session", () => {
     expect(empty.effects).toContainEqual({ type: "schedule-prediction", delayMs: 1_000 })
   })
 
-  it("lets arrows reach the fourth branch and Enter inserts its compressed edge", () => {
+  it("lets arrows reach the fourth recommendation and Enter inserts it in full", () => {
     let state = showCandidates()
     state = reduceCompletion(state, { type: "move-highlight", direction: 1 }).state
     state = reduceCompletion(state, { type: "move-highlight", direction: 1 }).state
@@ -131,7 +150,7 @@ describe("completion session", () => {
     })
   })
 
-  it("maps digits to the first three branches and preserves the chosen subtree after insertion", () => {
+  it("maps digits to the first three complete recommendations and preserves the terminal after insertion", () => {
     const showing = showCandidates()
     const selected = reduceCompletion(showing, { type: "digit-pressed", digit: 1 })
     const inserted = reduceCompletion(selected.state, {
