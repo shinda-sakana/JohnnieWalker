@@ -6,6 +6,7 @@ const {
   embedMany,
   embeddingModel,
   generateText,
+  streamText,
   jsonOutput,
 } = vi.hoisted(() => ({
   agentGenerate: vi.fn(),
@@ -13,12 +14,14 @@ const {
   embedMany: vi.fn(),
   embeddingModel: {},
   generateText: vi.fn(),
+  streamText: vi.fn(),
   jsonOutput: { type: "json" },
 }))
 
 vi.mock("ai", () => ({
   embedMany,
   generateText,
+  streamText,
   isStepCount: (count: number) => ({ kind: "step-count", count }),
   Output: { json: () => jsonOutput },
   tool: (definition: unknown) => definition,
@@ -43,6 +46,7 @@ describe("DeepSeek model gateway", () => {
     agentGenerate.mockReset()
     agentSettings.current = undefined
     generateText.mockReset()
+    streamText.mockReset()
     embedMany.mockReset()
   })
 
@@ -108,6 +112,32 @@ describe("DeepSeek model gateway", () => {
       path: "SKILL.md",
     })
     expect(agentGenerate).toHaveBeenCalledWith({ prompt: "Continue" })
+  })
+
+  it("streams a tool-free seed with the configured model and abort signal", async () => {
+    async function* output() {
+      yield "first"
+      yield " second"
+    }
+    streamText.mockReturnValue({ textStream: output() })
+    const abort = new AbortController()
+
+    const received: string[] = []
+    for await (const chunk of createDeepSeekGateway("test-key").streamSeed!(
+      "seed prompt",
+      abort.signal,
+    ))
+      received.push(chunk)
+
+    expect(received).toEqual(["first", " second"])
+    expect(streamText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: "seed prompt",
+        abortSignal: abort.signal,
+        maxOutputTokens: expect.any(Number),
+      }),
+    )
+    expect(streamText.mock.calls[0][0]).not.toHaveProperty("tools")
   })
 
   it("gives reconciliation the exact supported operation shapes", async () => {

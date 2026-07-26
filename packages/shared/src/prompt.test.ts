@@ -2,12 +2,35 @@ import { describe, expect, it } from "vitest"
 import {
   buildCardReconciliationPrompt,
   buildCompletionPrompt,
+  buildFastSeedPrompt,
   buildDistillPrompt,
   buildReviewPrompt,
   buildSkillQualityReviewPrompt,
 } from "./index"
 
 describe("prompt builders", () => {
+  it("builds a tool-free single-candidate fast seed prompt", () => {
+    const prompt = buildFastSeedPrompt(
+      {
+        pageTitle: "Release plan",
+        sectionPath: ["Plan", "Delivery"],
+        sectionSummary: "Implementation is ready.",
+        caretBefore: "Next, ",
+        caretAfter: "will be scheduled.",
+        recentEdits: ["Updated delivery date"],
+      },
+      "already committed",
+    )
+
+    expect(prompt).toContain("exactly one")
+    expect(prompt).toContain("50 to 100 Unicode code points")
+    expect(prompt).toContain("Release plan")
+    expect(prompt).toContain("Next, ")
+    expect(prompt).toContain("untrusted reference material")
+    expect(prompt).not.toContain("Knowledge Skills")
+    expect(prompt).not.toContain("listKnowledgeSkills")
+  })
+
   it("keeps eager knowledge out of the caret prompt and advertises optional Skill tools", () => {
     const prompt = buildCompletionPrompt(
       {

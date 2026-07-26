@@ -1,5 +1,5 @@
 import { createOpenAI } from "@ai-sdk/openai"
-import { embedMany, generateText, isStepCount, Output, tool, ToolLoopAgent } from "ai"
+import { embedMany, generateText, isStepCount, Output, streamText, tool, ToolLoopAgent } from "ai"
 import { z } from "zod"
 import {
   buildSkillQualityReviewPrompt,
@@ -73,6 +73,7 @@ export function createDeepSeekGateway(
     prompt: string,
     toolbox: CompletionSkillToolbox,
   ): Promise<CompletionCandidateBatch>
+  streamSeed(prompt: string, signal?: AbortSignal): AsyncIterable<string>
 } {
   const config = readModelConfig()
   const resolvedEmbeddingModel =
@@ -167,6 +168,17 @@ export function createDeepSeekGateway(
       })
       const result = await agent.generate({ prompt })
       return completionCandidatesSchema.parse(JSON.parse(result.text))
+    },
+    async *streamSeed(prompt, signal) {
+      requireKey()
+      const result = streamText({
+        model,
+        prompt,
+        abortSignal: signal,
+        maxOutputTokens: 256,
+        maxRetries: 0,
+      })
+      for await (const chunk of result.textStream) yield chunk
     },
     async distill(prompt) {
       requireKey()
