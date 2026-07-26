@@ -11,6 +11,7 @@ import { createCardWorker } from "./card-worker"
 import { createCardSnapshotProvider } from "./card-stream"
 import { createCompletionService } from "./completion-service"
 import { createCompletionStreamService } from "./completion-stream-service"
+import { createCompletionContextService } from "./completion-context-service"
 
 const globalRuntime = globalThis as typeof globalThis & {
   __browserDistill?: ReturnType<typeof makeRuntime>
@@ -43,7 +44,8 @@ function makeRuntime() {
   }
   const services = createServices(db, model, { onSkillCommitted: notifySkillCommitted })
   const completions = createCompletionService({ db, model })
-  const completionStreams = createCompletionStreamService({ model, db })
+  const completionContext = createCompletionContextService({ db, model })
+  const completionStreams = createCompletionStreamService({ model, context: completionContext })
   const sessionEvents = createSessionEventHub()
   const documentSessions = createDocumentSessionService(db, {
     distill: page => services.distillPage(page),
@@ -65,6 +67,7 @@ function makeRuntime() {
     services,
     completions,
     completionStreams,
+    completionContext,
     documentSessions,
     sessionEvents,
     cardEvents,

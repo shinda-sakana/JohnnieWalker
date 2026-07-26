@@ -12,7 +12,16 @@ const input = {
   before: "Next, ", after: "", blocks: [], committedText: "",
   anchorFingerprint: "anchor:1", revision: 2,
   sessionId: "session-1", requestFamilyId: "family-1", pageContextVersion: 3, trieRevision: 4,
-  fastContext: { pageTitle: "Release plan", sectionPath: [], sectionSummary: "", caretBefore: "Next, ", caretAfter: "", recentEdits: [] },
+  documentContext: {
+    treeId: "tree", treeVersion: 1, activeNodeId: "active",
+    initialDisclosure: { treeId: "tree", version: 1, nodes: [] },
+    caretDisclosure: {
+      treeId: "tree", version: 1, activeNodeId: "active", ancestors: [],
+      active: { id: "active", childIds: [], domPath: [], tag: "p", attributes: {}, directText: "Next, ", stats: { childCount: 0, textChars: 6 } },
+      precedingSiblings: [], followingSiblings: [], children: [], caret: { before: "Next, ", after: "" },
+    },
+    semanticSignature: { regionKey: "active", digest: "next", tokens: ["next"] }, recentEdits: [],
+  },
 }
 
 describe("completion stream route", () => {
