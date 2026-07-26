@@ -91,7 +91,12 @@ export function createLiveTreeClient(options: {
       if (destroyed) return
       destroyed = true
       observer?.disconnect()
-      void options.runtime.sendMessage({ type: "live-tree-release" })
+      try {
+        void options.runtime.sendMessage({ type: "live-tree-release" }).catch(() => undefined)
+      } catch {
+        // Chrome throws synchronously when a previously injected content
+        // script outlives an extension reload. Cleanup must remain best-effort.
+      }
     },
   }
 }

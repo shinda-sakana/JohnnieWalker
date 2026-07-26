@@ -2,6 +2,22 @@ import { describe, expect, it, vi } from "vitest"
 import { createLiveTreeClient } from "./client"
 
 describe("live-tree content client", () => {
+  it("does not throw when release runs after the extension context is invalidated", async () => {
+    const client = createLiveTreeClient({
+      navigationKey: "nav",
+      capture: async () => ({ title: "Doc", url: "https://example.com", metadata: {}, root: { tag: "body" } }),
+      runtime: {
+        sendMessage() {
+          throw new Error("Extension context invalidated.")
+        },
+      },
+      observer: { start: vi.fn(), flush: async () => [], disconnect: vi.fn() },
+    })
+
+    expect(() => client.destroy()).not.toThrow()
+    await Promise.resolve()
+  })
+
   it("initializes once, flushes patches before disclosure, and disconnects", async () => {
     const sendMessage = vi.fn(async (message: any) => {
       if (message.type === "live-tree-initialize") return { ok: true, value: { treeId: "tree", nodes: {} } }
