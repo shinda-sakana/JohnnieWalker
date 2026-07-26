@@ -128,7 +128,7 @@ describe("live-tree content client", () => {
       expandPath: async path => path.join(".") === "0" ? [{ type: "insertNode", parentId: "root", index: 0, node: { tag: "p", text: "hello" } }] : [],
     })
     const locator = await client.locateCaret({ locateCaretNode: () => ({ domPath: [0], offset: 5 }) } as any)
-    expect(locator).toEqual({ treeId: "tree", nodeId: "leaf", offset: 5 })
+    expect(locator).toMatchObject({ treeId: "tree", nodeId: "leaf", offset: 5, mappingMode: "exact" })
     expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "live-tree-patch" }))
   })
 
@@ -147,7 +147,34 @@ describe("live-tree content client", () => {
     })
 
     await expect(client.locateCaret({ locateCaretNode: () => ({ domPath: [669], offset: 5 }) } as any))
-      .resolves.toEqual({ treeId: "tree", nodeId: "leaf", offset: 5 })
+      .resolves.toMatchObject({ treeId: "tree", nodeId: "leaf", offset: 5, mappingMode: "exact" })
+  })
+
+  it("falls back to the deepest stable ancestor when React remounts the caret leaf", async () => {
+    const state = {
+      treeId: "tree", version: 2, rootId: "root", title: "Doc", url: "https://example.com",
+      nodes: {
+        root: { id: "root", childIds: ["section"], domPath: [], tag: "body", attributes: {}, directText: "", aggregateText: "", stats: { childCount: 1, textChars: 0 } },
+        section: { id: "section", parentId: "root", domChildIndex: 2, childIds: ["paragraph"], domPath: [2], tag: "section", attributes: {}, directText: "", aggregateText: "", stats: { childCount: 1, textChars: 0 } },
+        paragraph: { id: "paragraph", parentId: "section", domChildIndex: 7, childIds: [], domPath: [2, 7], tag: "p", attributes: {}, directText: "stable block", aggregateText: "stable block", stats: { childCount: 0, textChars: 12 } },
+      },
+    }
+    const sendMessage = vi.fn(async (message: any) => message.type === "live-tree-initialize"
+      ? { ok: true, value: state }
+      : message.type === "live-tree-replace"
+        ? { ok: true, value: { ...state, version: 3 } }
+        : { ok: true, value: state })
+    const client = createLiveTreeClient({
+      navigationKey: "nav",
+      capture: async () => ({ title: "Doc", url: "https://example.com", metadata: {}, root: { tag: "body" } }),
+      runtime: { sendMessage }, waitForRender: async () => undefined,
+      createObserver: () => ({ start: vi.fn(), flush: async () => [], disconnect: vi.fn() }),
+    })
+
+    await expect(client.locateCaret({ locateCaretNode: () => ({ domPath: [2, 7, 4], offset: 9 }) } as any))
+      .resolves.toMatchObject({
+        treeId: "tree", nodeId: "paragraph", mappingMode: "ancestor", targetDepth: 3, matchedDepth: 2,
+      })
   })
 
   it("recaptures the same tree once after a React remount invalidates the caret path", async () => {
@@ -171,7 +198,7 @@ describe("live-tree content client", () => {
     })
     let lookup = 0
     const locator = await client.locateCaret({ locateCaretNode: () => ({ domPath: [lookup++ ? 1 : 0], offset: 4 }) } as any)
-    expect(locator).toEqual({ treeId: "tree", nodeId: "leaf", offset: 4 })
+    expect(locator).toMatchObject({ treeId: "tree", nodeId: "leaf", offset: 4, mappingMode: "exact" })
     expect(waitForRender).toHaveBeenCalledOnce()
     expect(sendMessage.mock.calls.filter(([message]) => message.type === "live-tree-replace")).toHaveLength(1)
     expect(observers[0].disconnect).toHaveBeenCalledOnce()

@@ -233,13 +233,22 @@ export function createCompletionController(deps: {
               trace("request", "caret-located", {
                 found: Boolean(locator),
                 nodeId: locator?.nodeId,
+                mappingMode: locator?.mappingMode,
+                targetDepth: locator?.targetDepth,
+                matchedDepth: locator?.matchedDepth,
                 elapsedMs: performance.now() - requestStartedAt,
               })
               if (!locator) throw new Error("Unable to map the caret into the live document tree")
-              const [initialDisclosure, caretDisclosure] = await Promise.all([
+              const [initialDisclosure, treeCaretDisclosure] = await Promise.all([
                 deps.liveTree.getInitialDisclosure(),
                 deps.liveTree.getCaretDisclosure(locator),
               ])
+              const liveContext = adapter.readContext()
+              if (!liveContext) throw new Error("Editor context became unavailable during tree disclosure")
+              const caretDisclosure = {
+                ...treeCaretDisclosure,
+                caret: { before: liveContext.before, after: liveContext.after },
+              }
               trace("request", "disclosure-ready", {
                 initialNodeCount: initialDisclosure.nodes.length,
                 ancestorCount: caretDisclosure.ancestors.length,

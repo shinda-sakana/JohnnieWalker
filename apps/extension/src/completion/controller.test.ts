@@ -104,6 +104,44 @@ function harness(debug?: ReturnType<typeof vi.fn>) {
 }
 
 describe("completion controller", () => {
+  it("combines a stable tree anchor with current adapter caret text", async () => {
+    const test = harness()
+    test.setContext({ before: "live before", after: "live after", blocks: ["current block"] })
+    const active = { id: "paragraph", parentId: "section", childIds: [], domPath: [2, 7], tag: "p", attributes: {}, directText: "stale tree text", stats: { childCount: 0, textChars: 15 } }
+    const section = { id: "section", childIds: ["paragraph"], domPath: [2], tag: "section", attributes: {}, directText: "", stats: { childCount: 1, textChars: 15 } }
+    const liveTree = {
+      flush: vi.fn(async () => ({ treeId: "tree", version: 2 })),
+      locateCaret: vi.fn(async () => ({ treeId: "tree", nodeId: "paragraph", offset: 4, mappingMode: "ancestor", targetDepth: 3, matchedDepth: 2 })),
+      getInitialDisclosure: vi.fn(async () => ({ treeId: "tree", version: 2, nodes: [{ ...section, depth: 0 }, { ...active, depth: 1 }] })),
+      getCaretDisclosure: vi.fn(async () => ({
+        treeId: "tree", version: 2, activeNodeId: "paragraph", ancestors: [section], active,
+        precedingSiblings: [], followingSiblings: [], children: [],
+        caret: { before: "stal", after: "e tree text" },
+      })),
+    }
+    const stream = vi.fn(async (_input: any) => undefined)
+    const controller = createCompletionController({
+      adapters: [{ ...test.adapter, detect: () => true }], popup: test.popup, stream,
+      liveTree: liveTree as any,
+      eventSource: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      getActiveTarget: () => ({}) as EventTarget,
+      pageUrl: "https://example.com", pageTitle: "Doc",
+      setTimer(callback) { callback(); return 1 }, clearTimer: vi.fn(),
+    })
+
+    controller.start()
+    await vi.waitFor(() => expect(stream).toHaveBeenCalledOnce())
+
+    expect(stream.mock.calls[0]?.[0].documentContext).toMatchObject({
+      activeNodeId: "paragraph",
+      caretDisclosure: {
+        active: { directText: "stale tree text" },
+        caret: { before: "live before", after: "live after" },
+      },
+    })
+    controller.destroy()
+  })
+
   it("records why loading closes when the caret rectangle is unavailable", () => {
     const debug = vi.fn()
     const test = harness(debug)

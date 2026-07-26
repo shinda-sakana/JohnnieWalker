@@ -110,9 +110,11 @@ export function createLiveTreeClient(options: {
     state: () => state,
     async locateCaret(adapter: EditorAdapter) {
       let current = await flush()
+      let lastLocation: { domPath: number[]; offset: number } | undefined
       const locate = async () => {
         const location = adapter.locateCaretNode?.()
         if (!location) return undefined
+        lastLocation = location
         const find = () => Object.values(current.nodes).find(candidate =>
           candidate.domPath.length === location.domPath.length &&
           candidate.domPath.every((part, index) => part === location.domPath[index]))
@@ -128,7 +130,14 @@ export function createLiveTreeClient(options: {
         }
         if (!node) return undefined
         const maximumOffset = Array.from(node.directText).length
-        return { treeId: current.treeId, nodeId: node.id, offset: Math.min(location.offset, maximumOffset) }
+        return {
+          treeId: current.treeId,
+          nodeId: node.id,
+          offset: Math.min(location.offset, maximumOffset),
+          mappingMode: "exact" as const,
+          targetDepth: location.domPath.length,
+          matchedDepth: node.domPath.length,
+        }
       }
       const existing = await locate()
       if (existing) return existing
@@ -138,7 +147,22 @@ export function createLiveTreeClient(options: {
       current = await recapture(current, true)
       options.onRefresh?.("complete", { treeVersion: current.version, nodeCount: Object.keys(current.nodes).length })
       diagnostic("tree-refresh-complete", { treeId: current.treeId, treeVersion: current.version, nodeCount: Object.keys(current.nodes).length })
-      return locate()
+      const refreshed = await locate()
+      if (refreshed) return refreshed
+      if (!lastLocation) return undefined
+      const ancestor = Object.values(current.nodes)
+        .filter(node => node.domPath.length > 0 && node.domPath.length < lastLocation!.domPath.length &&
+          node.domPath.every((part, index) => part === lastLocation!.domPath[index]))
+        .sort((left, right) => right.domPath.length - left.domPath.length)[0]
+      if (!ancestor) return undefined
+      return {
+        treeId: current.treeId,
+        nodeId: ancestor.id,
+        offset: Math.min(lastLocation.offset, Array.from(ancestor.directText).length),
+        mappingMode: "ancestor" as const,
+        targetDepth: lastLocation.domPath.length,
+        matchedDepth: ancestor.domPath.length,
+      }
     },
     async getInitialDisclosure() {
       await flush()
