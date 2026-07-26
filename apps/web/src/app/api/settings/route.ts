@@ -1,12 +1,15 @@
 import { z } from "zod"
-import { settingsSchema } from "@browser-distill/shared"
 import { publicModelConfig, writeModelConfig } from "@/server/model-config"
 import { resetRuntime, runtime } from "@/server/runtime"
 import { failure, json, OPTIONS } from "../_response"
 
 export { OPTIONS }
 
-const updateSchema = settingsSchema.extend({
+const updateSchema = z.object({
+  autoReviewEnabled: z.boolean(),
+  reviewIntervalMinutes: z.number().int().min(1).max(10_080),
+  similarityThreshold: z.number().gt(0).max(1),
+  topK: z.number().int().min(1).max(50),
   apiKey: z.string().trim().max(500).optional(),
   model: z.string().trim().min(1).max(200),
   embeddingModel: z.string().trim().max(200).optional(),
