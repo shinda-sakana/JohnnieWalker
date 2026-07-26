@@ -2,7 +2,7 @@
 
 ## Goal and measurement
 
-Reduce perceived completion latency so that, in the local development environment, the P95 time from prediction request start to the first selectable 50-100 Unicode-code-point candidate is no more than 2,000 ms.
+Reduce perceived completion latency so that, in the local development environment, the P95 time from prediction request start to the first selectable non-empty candidate is no more than 2,000 ms.
 
 The first selectable candidate is the measurement endpoint. Incomplete streamed candidates may be displayed but remain disabled. If the model exceeds two seconds, the UI continues showing generation progress and records an SLA miss; it does not inject a local template or restart the request merely to satisfy the metric.
 
@@ -63,7 +63,15 @@ Expansion candidates may fork from an existing candidate:
 
 `candidateId` is stable and unique inside the request family. Sequence numbers must be contiguous per candidate. Duplicate events are idempotently ignored; future sequence numbers may be buffered within a strict bound and otherwise fail that candidate. `forkOffset` is measured in Unicode code points. A fork must reference a known parent prefix at a valid boundary.
 
-Append events immediately update the preview trie. A candidate becomes selectable only after a terminal event and validation that its complete text contains 50-100 Unicode code points. Invalid events isolate their candidate and never clear other valid candidates. Final terminal candidates are deduplicated and the expansion phase targets 5-10 total candidates.
+Append events immediately update the preview trie. A non-empty candidate becomes selectable only after a terminal event. The requested 50-100 Unicode-code-point length is model guidance rather than a validation boundary; the server retains a defensive maximum to bound pathological output. Invalid events isolate their candidate and never clear other valid candidates. Final terminal candidates are deduplicated and the expansion phase targets 5-10 total candidates.
+
+## Incremental branch generation
+
+Branch expansion must not call a whole-batch `generate` operation. It uses a streaming model call whose text protocol is JSON Lines: each completed line contains one full continuation as `{"text":"..."}`. The server buffers only the current incomplete line. As soon as one line parses, it computes the Unicode fork offset from the seed and immediately emits that branch's `fork`, `append`, and `terminal` events before reading the next model token.
+
+The popup therefore evolves continuously: the seed remains selectable, an in-progress branch may be shown in muted styling while its line is incomplete, and each parsed branch becomes normally styled, numbered, and selectable only after its terminal event. Enter, number keys, and pointer selection ignore every non-terminal branch.
+
+Malformed or empty lines are isolated and logged without removing the seed or prior branches. Duplicate continuations are ignored. Cancellation stops future tokens but preserves terminal candidates already merged into the current trie. Expansion completion emits the final terminal count without replacing or rebuilding existing candidates.
 
 The server owns model-output normalization and emits only validated protocol events. The browser never consumes provider-specific token formats.
 
@@ -115,7 +123,9 @@ Automated coverage includes:
 
 - PageContext full build, edit patches, dirty-region reconciliation, rebuild, and version invalidation;
 - NDJSON split at arbitrary byte boundaries, Unicode text, duplicate lines, bounded reordering, malformed events, and interrupted streams;
-- incomplete candidates remaining unselectable and terminal length-valid candidates becoming immediately selectable;
+- incomplete candidates remaining muted and unselectable, with every non-empty terminal candidate becoming immediately selectable;
+- expansion JSONL split at arbitrary token boundaries, with each completed line producing branch events before the provider stream ends;
+- malformed and duplicate expansion lines being isolated without removing prior terminal candidates;
 - Unicode-code-point fork construction and invalid-fork isolation;
 - matching-input pruning with continued merge of mappable events and rejection of pruned branches;
 - cancellation on relocation, mismatch, selection, port disconnect, and request-family replacement;
