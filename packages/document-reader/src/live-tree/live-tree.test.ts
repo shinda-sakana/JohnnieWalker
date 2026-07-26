@@ -30,6 +30,80 @@ const capture = {
 }
 
 describe("live document tree", () => {
+  it("preserves the real DOM index of a sparsely disclosed child", () => {
+    const tree = createLiveDocumentTree({
+      title: "Sparse document",
+      url: "https://example.com/sparse",
+      metadata: {},
+      root: { tag: "body" },
+    })
+
+    tree.applyPatches([
+      {
+        type: "insertNode",
+        parentId: tree.state().rootId,
+        index: 669,
+        node: { tag: "p", text: "caret target" },
+      },
+    ])
+
+    const target = tree.findByDomPath([669])
+    expect(target).toMatchObject({
+      domChildIndex: 669,
+      domPath: [669],
+      directText: "caret target",
+    })
+  })
+
+  it("preserves nested sparse indexes and replaces a disclosure at the same index", () => {
+    const tree = createLiveDocumentTree({
+      title: "Nested sparse document",
+      url: "https://example.com/nested-sparse",
+      metadata: {},
+      root: { tag: "body" },
+    })
+    const rootId = tree.state().rootId
+    tree.applyPatches([
+      { type: "insertNode", parentId: rootId, index: 669, node: { tag: "section" } },
+    ])
+    const section = tree.findByDomPath([669])!
+    tree.applyPatches([
+      { type: "insertNode", parentId: section.id, index: 42, node: { tag: "p", text: "first" } },
+    ])
+    const first = tree.findByDomPath([669, 42])!
+
+    tree.applyPatches([
+      { type: "insertNode", parentId: section.id, index: 42, node: { tag: "p", text: "replacement" } },
+    ])
+
+    expect(tree.findByDomPath([669, 42])).toMatchObject({ directText: "replacement" })
+    expect(tree.node(first.id)).toBeUndefined()
+    expect(tree.node(section.id)?.childIds).toHaveLength(1)
+  })
+
+  it("updates a moved node's sparse DOM index without replacing the tree", () => {
+    const tree = createLiveDocumentTree({
+      title: "Moved sparse document",
+      url: "https://example.com/moved-sparse",
+      metadata: {},
+      root: { tag: "body" },
+    })
+    const rootId = tree.state().rootId
+    const treeId = tree.state().treeId
+    tree.applyPatches([
+      { type: "insertNode", parentId: rootId, index: 5, node: { tag: "p", text: "move me" } },
+    ])
+    const paragraph = tree.findByDomPath([5])!
+
+    tree.applyPatches([
+      { type: "moveNode", nodeId: paragraph.id, parentId: rootId, index: 700 },
+    ])
+
+    expect(tree.state().treeId).toBe(treeId)
+    expect(tree.findByDomPath([5])).toBeUndefined()
+    expect(tree.findByDomPath([700])).toMatchObject({ id: paragraph.id, domChildIndex: 700 })
+  })
+
   it("applies patches without replacing the tree identity", () => {
     const tree = createLiveDocumentTree(capture)
     const treeId = tree.state().treeId

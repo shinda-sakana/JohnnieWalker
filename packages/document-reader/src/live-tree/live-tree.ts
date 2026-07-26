@@ -27,7 +27,12 @@ const safeAttributes = (value?: Record<string, string>) =>
 function buildState(input: CaptureDocument, id = treeId()): LiveTreeState {
   const nodes: Record<string, LiveTreeNode> = {}
   let sequence = 0
-  const visit = (source: CaptureNode, parentId: string | undefined, domPath: number[]): string | undefined => {
+  const visit = (
+    source: CaptureNode,
+    parentId: string | undefined,
+    domPath: number[],
+    domChildIndex?: number,
+  ): string | undefined => {
     const tag = source.tag.toLowerCase()
     if (excludedTags.has(tag)) return undefined
     const nodeId = `n-${++sequence}`
@@ -35,6 +40,7 @@ function buildState(input: CaptureDocument, id = treeId()): LiveTreeState {
     nodes[nodeId] = {
       id: nodeId,
       parentId,
+      domChildIndex,
       childIds: [],
       domPath,
       tag,
@@ -46,7 +52,7 @@ function buildState(input: CaptureDocument, id = treeId()): LiveTreeState {
       stats: { childCount: 0, textChars: 0 },
     }
     nodes[nodeId].childIds = (source.children ?? [])
-      .map((child, index) => visit(child, nodeId, [...domPath, index]))
+      .map((child, index) => visit(child, nodeId, [...domPath, index], index))
       .filter((childId): childId is string => Boolean(childId))
     return nodeId
   }
@@ -62,7 +68,10 @@ function recompute(state: LiveTreeState) {
     const node = state.nodes[nodeId]
     if (!node) throw new Error(`Live tree node not found: ${nodeId}`)
     node.domPath = path
-    const childText = node.childIds.map((id, index) => walk(id, [...path, index])).filter(Boolean)
+    const childText = node.childIds.map((id, index) => {
+      const child = state.nodes[id]
+      return walk(id, [...path, child?.domChildIndex ?? index])
+    }).filter(Boolean)
     node.aggregateText = [node.directText, ...childText].filter(Boolean).join("\n")
     node.stats = { childCount: node.childIds.length, textChars: Array.from(node.aggregateText).length }
     return node.aggregateText
@@ -77,6 +86,22 @@ function nodeOf(state: LiveTreeState, nodeId: string) {
 }
 
 function applyPatch(state: LiveTreeState, patch: LiveTreePatch) {
+  const removeSubtree = (id: string) => {
+    const current = nodeOf(state, id)
+    current.childIds.forEach(removeSubtree)
+    delete state.nodes[id]
+  }
+  const removeChildAtDomIndex = (parent: LiveTreeNode, domChildIndex: number, exceptId?: string) => {
+    const replacedId = parent.childIds.find(id =>
+      id !== exceptId && state.nodes[id]?.domChildIndex === domChildIndex)
+    if (!replacedId) return
+    parent.childIds = parent.childIds.filter(id => id !== replacedId)
+    removeSubtree(replacedId)
+  }
+  const orderChildren = (parent: LiveTreeNode) => {
+    parent.childIds.sort((leftId, rightId) =>
+      (state.nodes[leftId]?.domChildIndex ?? 0) - (state.nodes[rightId]?.domChildIndex ?? 0))
+  }
   if (patch.type === "updateText") nodeOf(state, patch.nodeId).directText = normalizeText(patch.directText)
   else if (patch.type === "updateAttributes") nodeOf(state, patch.nodeId).attributes = safeAttributes(patch.attributes)
   else if (patch.type === "removeNode") {
@@ -84,12 +109,7 @@ function applyPatch(state: LiveTreeState, patch: LiveTreePatch) {
     if (!target.parentId) throw new Error("Cannot remove the live tree root")
     const parent = nodeOf(state, target.parentId)
     parent.childIds = parent.childIds.filter(id => id !== target.id)
-    const remove = (id: string) => {
-      const current = nodeOf(state, id)
-      current.childIds.forEach(remove)
-      delete state.nodes[id]
-    }
-    remove(target.id)
+    removeSubtree(target.id)
   } else if (patch.type === "moveNode") {
     const target = nodeOf(state, patch.nodeId)
     const nextParent = nodeOf(state, patch.parentId)
@@ -101,27 +121,32 @@ function applyPatch(state: LiveTreeState, patch: LiveTreePatch) {
     }
     const previousParent = nodeOf(state, target.parentId)
     previousParent.childIds = previousParent.childIds.filter(id => id !== target.id)
+    removeChildAtDomIndex(nextParent, patch.index, target.id)
     target.parentId = nextParent.id
-    nextParent.childIds.splice(Math.max(0, Math.min(patch.index, nextParent.childIds.length)), 0, target.id)
+    target.domChildIndex = patch.index
+    nextParent.childIds.push(target.id)
+    orderChildren(nextParent)
   } else {
     const parent = nodeOf(state, patch.parentId)
     const source = patch.node
-    const add = (value: CaptureNode, parentId: string): string => {
+    const add = (value: CaptureNode, parentId: string, domChildIndex: number): string => {
       const id = `n-${crypto.randomUUID()}`
       const tag = value.tag.toLowerCase()
       const attributes = safeAttributes(value.attributes)
       state.nodes[id] = {
-        id, parentId, childIds: [], domPath: [], tag,
+        id, parentId, domChildIndex, childIds: [], domPath: [], tag,
         role: value.role ?? attributes.role ?? semanticRoles[tag], attributes,
         boundary: value.boundary,
         directText: tag === "input" || tag === "textarea" || tag === "select" ? "" : normalizeText(value.text),
         aggregateText: "", stats: { childCount: 0, textChars: 0 },
       }
-      state.nodes[id].childIds = (value.children ?? []).map(child => add(child, id))
+      state.nodes[id].childIds = (value.children ?? []).map((child, index) => add(child, id, index))
       return id
     }
-    const id = add(source, parent.id)
-    parent.childIds.splice(Math.max(0, Math.min(patch.index, parent.childIds.length)), 0, id)
+    removeChildAtDomIndex(parent, patch.index)
+    const id = add(source, parent.id, patch.index)
+    parent.childIds.push(id)
+    orderChildren(parent)
   }
 }
 

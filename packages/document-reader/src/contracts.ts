@@ -154,6 +154,7 @@ export type DistillationContext = {
 export type LiveTreeNode = {
   id: string
   parentId?: string
+  domChildIndex?: number
   childIds: string[]
   domPath: number[]
   tag: string
