@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 export const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "Content-Type",
-  "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
 }
 export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: cors })
