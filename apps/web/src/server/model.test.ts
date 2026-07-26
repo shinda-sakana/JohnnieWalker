@@ -39,7 +39,7 @@ vi.mock("@ai-sdk/openai", () => ({
   createOpenAI: () => ({ chat: () => ({}), embeddingModel: () => embeddingModel }),
 }))
 
-import { createDeepSeekGateway } from "./model"
+import { createDeepSeekFetch, createDeepSeekGateway } from "./model"
 
 describe("DeepSeek model gateway", () => {
   beforeEach(() => {
@@ -48,6 +48,21 @@ describe("DeepSeek model gateway", () => {
     generateText.mockReset()
     streamText.mockReset()
     embedMany.mockReset()
+  })
+
+  it("disables DeepSeek thinking mode for latency-sensitive chat requests", async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("ok"))
+    const compatibleFetch = createDeepSeekFetch(fetcher as typeof fetch)
+
+    await compatibleFetch("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "deepseek-v4-flash", messages: [] }),
+    })
+
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({
+      thinking: { type: "disabled" },
+    })
   })
 
   it("embeds batches through the configured compatible provider", async () => {

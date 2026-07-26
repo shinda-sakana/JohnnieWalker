@@ -25,6 +25,19 @@ const expansionCandidatesSchema = z.object({
   candidates: z.array(z.string().min(50).max(100)).min(4).max(9),
 })
 
+export function createDeepSeekFetch(fetchImpl: typeof fetch = fetch): typeof fetch {
+  return async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    if (!url.endsWith("/chat/completions") || typeof init?.body !== "string")
+      return fetchImpl(input, init)
+    const body = JSON.parse(init.body) as Record<string, unknown>
+    return fetchImpl(input, {
+      ...init,
+      body: JSON.stringify({ ...body, thinking: { type: "disabled" } }),
+    })
+  }
+}
+
 function normalizeSlug(value: string, index: number) {
   const slug = value
     .normalize("NFKD")
@@ -71,6 +84,7 @@ export function createDeepSeekModel(apiKey?: string) {
   const provider = createOpenAI({
     apiKey: resolvedKey,
     baseURL: config.baseURL,
+    fetch: createDeepSeekFetch(),
   })
   return provider.chat(config.model)
 }
@@ -102,6 +116,7 @@ export function createDeepSeekGateway(
   const provider = createOpenAI({
     apiKey: resolvedKey || "missing",
     baseURL: config.baseURL,
+    fetch: createDeepSeekFetch(),
   })
   const model = provider.chat(config.model)
   const embeddingModel = resolvedEmbeddingModel
