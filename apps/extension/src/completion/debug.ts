@@ -29,3 +29,12 @@ export function createDomDebugSink(target: DebugEventTarget): CompletionDebugSin
     detail: { category, name, data: clean(data) },
   }))
 }
+
+const realPageCategories = new Set<CompletionDebugCategory>(["request", "popup", "latency", "error"])
+
+export function createConsoleDebugSink(target: Pick<Console, "debug">): CompletionDebugSink {
+  return (category, name, data) => {
+    if (!realPageCategories.has(category)) return
+    target.debug("[BrowserDistill:completion]", { category, name, data: clean(data) })
+  }
+}

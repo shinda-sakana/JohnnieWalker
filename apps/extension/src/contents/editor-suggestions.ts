@@ -7,7 +7,7 @@ import {
 } from "../completion/native-adapters"
 import { createCompletionPopup } from "../completion/popup"
 import { createPlaygroundGenericAdapter, createPlaygroundSiteAdapters, createSiteAdapters } from "../completion/site-adapters"
-import { createDomDebugSink, isCompletionDebugPage } from "../completion/debug"
+import { createConsoleDebugSink, createDomDebugSink, isCompletionDebugPage } from "../completion/debug"
 import { createPlaygroundCompletionStream, readPlaygroundProviderConfig } from "../completion/playground-provider"
 import { startCompletionRuntime } from "../completion/runtime-lifecycle"
 import { captureDocumentFromDom, captureDomNode, domPathForNode } from "../document-capture"
@@ -21,7 +21,9 @@ export const config: PlasmoCSConfig = {
 }
 
 const debugging = isCompletionDebugPage(new URL(location.href), document)
-const debug = debugging ? createDomDebugSink({ dispatchEvent: event => window.dispatchEvent(event), CustomEvent }) : undefined
+const debug = debugging
+  ? createDomDebugSink({ dispatchEvent: event => window.dispatchEvent(event), CustomEvent })
+  : createConsoleDebugSink(console)
 const pathFor = (node: unknown) => domPathForNode(node as Node, document.body)
 const adapters = [
   ...(debugging ? createPlaygroundSiteAdapters() : []),
