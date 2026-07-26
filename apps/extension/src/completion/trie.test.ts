@@ -2,13 +2,44 @@ import { describe, expect, it } from "vitest"
 import {
   buildTrie,
   consumeText,
+  listCompleteCandidates,
   listCompressedEdges,
   mergeCandidates,
   needsExpansion,
+  selectCandidate,
   selectEdge,
 } from "./trie"
 
 describe("completion trie", () => {
+  it("lists complete terminal paths longest first with stable source rank", () => {
+    const root = buildTrie(["short", "the longest", "equal-one", "equal-two"])
+
+    const candidates = listCompleteCandidates(root)
+
+    expect(candidates.map(candidate => candidate.text)).toEqual([
+      "the longest",
+      "equal-one",
+      "equal-two",
+      "short",
+    ])
+    expect(selectCandidate(root, candidates[0].id)).toMatchObject({
+      insertedText: "the longest",
+      root: { terminal: true },
+    })
+  })
+
+  it("lists only the unconsumed suffixes from a matched subtree", () => {
+    const root = buildTrie(["project alpha", "project beta"])
+    const consumed = consumeText(root, "project ")
+
+    expect(consumed.matched).toBe(true)
+    if (consumed.matched)
+      expect(listCompleteCandidates(consumed.root).map(candidate => candidate.text)).toEqual([
+        "alpha",
+        "beta",
+      ])
+  })
+
   it("enumerates every branch and sorts longer compressed edges first", () => {
     const root = buildTrie([
       "项目进入验证阶段",

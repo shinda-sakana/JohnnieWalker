@@ -12,6 +12,13 @@ export type CompressedEdge = {
   bestRank: number
 }
 
+export type CompleteCandidate = {
+  id: string
+  text: string
+  endpoint: TrieNode
+  bestRank: number
+}
+
 const node = (id: string): TrieNode => ({
   id,
   terminal: false,
@@ -66,6 +73,35 @@ export function listCompressedEdges(root: TrieNode): CompressedEdge[] {
         left.bestRank - right.bestRank ||
         left.text.localeCompare(right.text),
     )
+}
+
+export function listCompleteCandidates(root: TrieNode): CompleteCandidate[] {
+  const candidates: CompleteCandidate[] = []
+
+  const visit = (current: TrieNode, text: string) => {
+    if (current.terminal && text)
+      candidates.push({
+        id: current.id,
+        text,
+        endpoint: current,
+        bestRank: current.bestRank,
+      })
+    for (const [character, child] of current.children) visit(child, text + character)
+  }
+
+  visit(root, "")
+  return candidates.sort(
+    (left, right) =>
+      Array.from(right.text).length - Array.from(left.text).length ||
+      left.bestRank - right.bestRank ||
+      left.text.localeCompare(right.text),
+  )
+}
+
+export function selectCandidate(root: TrieNode, candidateId: string) {
+  const candidate = listCompleteCandidates(root).find(item => item.id === candidateId)
+  if (!candidate) throw new Error("Completion trie candidate not found")
+  return { insertedText: candidate.text, root: candidate.endpoint }
 }
 
 export function selectEdge(root: TrieNode, edgeId: string) {
