@@ -321,17 +321,57 @@ describe("completion session", () => {
     expect(failed.effects).toContainEqual({ type: "close-popup" })
   })
 
-  it("does not restore stale prior-family candidates when the current stream has no survivors", () => {
+  it("retains consumed trie suffixes when the current stream has no survivors", () => {
     const anchored = reduceCompletion(initialCompletionState(), {
       type: "anchor-changed",
       anchor: "editor:1",
     }).state
-    const stale = reduceCompletion(anchored, {
+    const streamed = reduceCompletion(anchored, {
       type: "stream-candidates-updated",
       candidates: [
+        { id: "seed", text: "ab", terminal: true, selectable: true, sourceRank: 0 },
+        { id: "branch", text: "ac", terminal: true, selectable: true, sourceRank: 1 },
+      ],
+    })
+    const consumed = reduceCompletion(streamed.state, {
+      type: "external-input-matched",
+      text: "a",
+      anchor: "editor:2",
+    })
+
+    const failed = reduceCompletion(consumed.state, {
+      type: "prediction-failed",
+      streamCandidates: [],
+    })
+
+    expect(failed.state.phase).toBe("showing")
+    expect(failed.state.streamCandidates).toBeUndefined()
+    expect(failed.effects[0]).toMatchObject({
+      type: "render-popup",
+      candidates: expect.arrayContaining([
+        expect.objectContaining({ text: "b" }),
+        expect.objectContaining({ text: "c" }),
+      ]),
+    })
+    const rendered = failed.effects[0]
+    if (rendered.type !== "render-popup") throw new Error("Expected suffix popup")
+    const suffix = rendered.candidates.find(candidate => candidate.text === "b")
+    expect(suffix).toBeDefined()
+    expect(
+      reduceCompletion(failed.state, { type: "pointer-selected", edgeId: suffix!.id }).effects,
+    ).toEqual([{ type: "insert-text", text: "b", edgeId: suffix!.id }])
+  })
+
+  it("does not restore stale stream rows when both current survivors and trie are empty", () => {
+    const stale = {
+      ...initialCompletionState(),
+      phase: "showing" as const,
+      anchor: "editor:1",
+      trie: buildTrie([]),
+      streamCandidates: [
         { id: "old", text: "full old candidate", terminal: true, selectable: true, sourceRank: 0 },
       ],
-    }).state
+    }
 
     const failed = reduceCompletion(stale, {
       type: "prediction-failed",

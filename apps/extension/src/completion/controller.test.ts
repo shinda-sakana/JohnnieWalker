@@ -408,7 +408,7 @@ describe("completion controller", () => {
     controller.destroy()
   })
 
-  it("does not restore stale full candidates when a branch-point replacement fails before its first event", async () => {
+  it("keeps pruned suffixes selectable when a branch-point replacement fails before its first event", async () => {
     const test = harness()
     let streamCall = 0
     const stream = vi.fn(
@@ -479,6 +479,7 @@ describe("completion controller", () => {
         ]),
       ),
     )
+    const renderCountBeforeInput = test.popup.show.mock.calls.length
 
     test.editorListeners.forEach(listener =>
       listener({ type: "before-input", inputType: "insertText", data: "a", isComposing: false }),
@@ -494,14 +495,20 @@ describe("completion controller", () => {
     )
 
     await vi.waitFor(() => expect(stream).toHaveBeenCalledTimes(2))
-    await vi.waitFor(() => expect(test.popup.close.mock.calls.length).toBeGreaterThan(1))
+    await vi.waitFor(() =>
+      expect(test.popup.show.mock.calls.length).toBeGreaterThanOrEqual(renderCountBeforeInput + 2),
+    )
     const visibleAfterFailure = test.popup.show.mock.calls.at(-1)?.[0] ?? []
+    expect(visibleAfterFailure.map((candidate: { text: string }) => candidate.text)).toEqual(
+      expect.arrayContaining(["b", "c"]),
+    )
     expect(visibleAfterFailure.map((candidate: { text: string }) => candidate.text)).not.toEqual(
       expect.arrayContaining(["ab", "ac"]),
     )
 
-    controller.select("seed")
-    expect(test.inserted).toBe("")
+    const suffix = visibleAfterFailure.find((candidate: { text: string }) => candidate.text === "b")
+    controller.select(suffix.id)
+    expect(test.inserted).toBe("b")
     controller.destroy()
   })
 

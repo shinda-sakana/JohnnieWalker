@@ -266,6 +266,8 @@ export function reduceCompletion(
       )
       if (usableStreamCandidates?.length)
         return renderStream(state, usableStreamCandidates)
+      if (state.trie && listCompleteCandidates(state.trie).length)
+        return render({ ...state, streamCandidates: undefined }, state.trie)
       const failureCount = Math.min(state.failureCount + 1, 4)
       return {
         state: {

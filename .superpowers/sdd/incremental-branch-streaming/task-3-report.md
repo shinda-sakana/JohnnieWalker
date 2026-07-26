@@ -218,3 +218,44 @@ P95 was not measured; no synthetic performance claim is made.
 ### Concerns
 
 No functional blocker. Production P95 remains unmeasured and should be established with real telemetry.
+
+## Third Scoped Fix
+
+### Status
+
+Complete. An empty replacement-stream snapshot now falls back to valid candidates in the already-consumed local trie, while stale stream rows are cleared. A genuinely empty snapshot plus empty trie still closes and enters backoff.
+
+### RED Evidence
+
+- `pnpm --filter @browser-distill/extension test -- session.test.ts controller.test.ts` failed 2 of 33 tests before the fix.
+- The reducer entered backoff instead of rendering the consumed `b` and `c` suffixes after matching input consumed `a` from terminal `ab` and `ac` candidates.
+- The controller produced only the input-time suffix render and no post-failure retained-suffix render after the replacement stream failed before its first event.
+- The empty-trie backoff control and current-family terminal-survivor control already passed during RED.
+
+### GREEN Evidence
+
+- `pnpm --filter @browser-distill/extension test -- session.test.ts controller.test.ts` - 33 of 33 tests passed.
+- Failure precedence is now: current-family terminal stream survivors, then non-empty consumed local trie, then close/backoff.
+- Consumed suffixes remain visible and selectable after the pre-first-event replacement failure; selecting `b` inserts only `b`, and neither `ab` nor `ac` is restored.
+- Empty current survivors with an empty trie clear stale `streamCandidates`, close the popup, and enter backoff.
+
+### Full Verification
+
+- `pnpm --filter @browser-distill/web test` - 30 files, 183 tests passed.
+- `pnpm --filter @browser-distill/web typecheck` - passed with exit code 0.
+- `pnpm --filter @browser-distill/extension test` - 21 files, 112 tests passed.
+- `pnpm --filter @browser-distill/extension typecheck` - passed with exit code 0.
+- `pnpm --filter @browser-distill/shared test` - 4 files, 28 tests passed.
+- `pnpm --filter @browser-distill/shared typecheck` - passed with exit code 0.
+- `git diff --check` - passed.
+
+### Self-Review
+
+- Confirmed current-family terminal assembler survivors retain priority over local trie fallback.
+- Confirmed local fallback requires at least one complete candidate and renders through the ordinary trie path with `streamCandidates` explicitly cleared.
+- Confirmed an empty trie cannot retain stale streamed rows and continues using the existing backoff schedule.
+- Confirmed the controller regression waits for the post-failure render, asserts only pruned suffix text is present, and selects the real rendered suffix ID.
+
+### Concerns
+
+No functional blocker. Production P95 remains unmeasured.
