@@ -1,4 +1,4 @@
-import type { CompressedEdge } from "./trie"
+import type { CompleteCandidate } from "./trie"
 
 type Rectangle = Pick<DOMRect, "left" | "top" | "right" | "bottom">
 type Size = { width: number; height: number }
@@ -18,14 +18,17 @@ export type PopupRow = {
   size: number
 }
 
-export function toPopupRows(edges: CompressedEdge[], highlightedEdgeId?: string): PopupRow[] {
-  return edges.map((edge, index) => ({
-    id: edge.id,
-    text: edge.text,
+export function toPopupRows(
+  candidates: CompleteCandidate[],
+  highlightedEdgeId?: string,
+): PopupRow[] {
+  return candidates.map((candidate, index) => ({
+    id: candidate.id,
+    text: candidate.text,
     shortcut: index < 3 ? String(index + 1) : undefined,
-    active: edge.id === highlightedEdgeId,
+    active: candidate.id === highlightedEdgeId,
     position: index + 1,
-    size: edges.length,
+    size: candidates.length,
   }))
 }
 
@@ -47,7 +50,11 @@ export function layoutPopup(
 }
 
 export type CompletionPopup = {
-  show(edges: CompressedEdge[], highlightedEdgeId: string | undefined, caret: Rectangle): void
+  show(
+    candidates: CompleteCandidate[],
+    highlightedEdgeId: string | undefined,
+    caret: Rectangle,
+  ): void
   showLoading(caret: Rectangle): void
   close(): void
   destroy(): void
@@ -109,14 +116,14 @@ export function createCompletionPopup(callbacks: {
   }
 
   return {
-    show(edges, highlightedEdgeId, caret) {
-      if (!edges.length) {
+    show(candidates, highlightedEdgeId, caret) {
+      if (!candidates.length) {
         close()
         return
       }
       host.style.pointerEvents = "auto"
       list.replaceChildren()
-      for (const row of toPopupRows(edges, highlightedEdgeId)) {
+      for (const row of toPopupRows(candidates, highlightedEdgeId)) {
         const item = document.createElement("div")
         item.className = "row"
         item.dataset.active = String(row.active)

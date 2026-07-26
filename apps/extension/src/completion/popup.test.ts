@@ -1,25 +1,26 @@
 import { describe, expect, it } from "vitest"
-import type { CompressedEdge } from "./trie"
+import type { CompleteCandidate } from "./trie"
 import { layoutPopup, loadingPopupText, toPopupRows } from "./popup"
 
-const edges = ["最长候选文本", "第二候选", "第三", "第四"].map(
+const candidates = ["最长候选文本", "第二候选", "第三", "第四"].map(
   (text, index) =>
     ({
       id: `edge-${index}`,
       text,
       bestRank: index,
       endpoint: {} as never,
-    }) satisfies CompressedEdge,
+    }) satisfies CompleteCandidate,
 )
 
 describe("completion popup", () => {
   it("uses the approved loading copy", () => {
     expect(loadingPopupText).toBe("正在为你生成推荐输入")
   })
-  it("keeps every edge and gives number shortcuts only to the first three", () => {
-    const rows = toPopupRows(edges, "edge-3")
+  it("keeps every complete recommendation and shortcuts only the first three", () => {
+    const rows = toPopupRows(candidates, "edge-3")
 
     expect(rows.map(row => row.shortcut)).toEqual(["1", "2", "3", undefined])
+    expect(rows.map(row => row.text)).toEqual(candidates.map(candidate => candidate.text))
     expect(rows).toHaveLength(4)
     expect(rows[3]).toMatchObject({ active: true, position: 4, size: 4 })
   })
