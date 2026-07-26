@@ -28,6 +28,23 @@ chrome.runtime.onConnect.addListener(port => {
 })
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "completion-diagnostics") {
+    const entries = Array.isArray(message.entries) ? message.entries.slice(0, 200) : []
+    void fetch("http://127.0.0.1:3000/api/diagnostics/completion", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pageUrl: typeof message.pageUrl === "string" ? message.pageUrl : sender.url,
+        tabId: sender.tab?.id,
+        frameId: sender.frameId,
+        entries,
+      }),
+    }).then(
+      response => sendResponse({ ok: response.ok }),
+      () => sendResponse({ ok: false }),
+    )
+    return true
+  }
   if (message?.type === "live-tree-export-active") {
     const tabId = Number(message.tabId)
     if (!Number.isInteger(tabId) || tabId < 0) return false

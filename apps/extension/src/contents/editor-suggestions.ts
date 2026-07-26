@@ -7,7 +7,8 @@ import {
 } from "../completion/native-adapters"
 import { createCompletionPopup } from "../completion/popup"
 import { createPlaygroundGenericAdapter, createPlaygroundSiteAdapters, createSiteAdapters } from "../completion/site-adapters"
-import { createConsoleDebugSink, createDomDebugSink, isCompletionDebugPage } from "../completion/debug"
+import { createConsoleDebugSink, createDomDebugSink, createRemoteDebugSink, isCompletionDebugPage } from "../completion/debug"
+import type { CompletionDebugSink } from "../completion/debug"
 import { createPlaygroundCompletionStream, readPlaygroundProviderConfig } from "../completion/playground-provider"
 import { startCompletionRuntime } from "../completion/runtime-lifecycle"
 import { captureDocumentFromDom, captureDomNode, domPathForNode } from "../document-capture"
@@ -21,9 +22,20 @@ export const config: PlasmoCSConfig = {
 }
 
 const debugging = isCompletionDebugPage(new URL(location.href), document)
-const debug = debugging
+const consoleDebug = createConsoleDebugSink(console)
+const remoteDebug = createRemoteDebugSink({
+  sendBatch: entries => chrome.runtime.sendMessage({
+    type: "completion-diagnostics",
+    pageUrl: location.href,
+    entries,
+  }),
+})
+const debug: CompletionDebugSink = debugging
   ? createDomDebugSink({ dispatchEvent: event => window.dispatchEvent(event), CustomEvent })
-  : createConsoleDebugSink(console)
+  : ((category, name, data) => {
+      consoleDebug(category, name, data)
+      remoteDebug(category, name, data)
+    })
 const pathFor = (node: unknown) => domPathForNode(node as Node, document.body)
 const adapters = [
   ...(debugging ? createPlaygroundSiteAdapters() : []),

@@ -32,9 +32,46 @@ export function createDomDebugSink(target: DebugEventTarget): CompletionDebugSin
 
 const realPageCategories = new Set<CompletionDebugCategory>(["request", "popup", "latency", "error"])
 
+type PersistedDebugEntry = {
+  timestamp: number
+  category: CompletionDebugCategory
+  name: string
+  data: unknown
+}
+
 export function createConsoleDebugSink(target: Pick<Console, "debug">): CompletionDebugSink {
   return (category, name, data) => {
     if (!realPageCategories.has(category)) return
     target.debug("[BrowserDistill:completion]", { category, name, data: clean(data) })
+  }
+}
+
+export function createRemoteDebugSink(options: {
+  sendBatch(entries: PersistedDebugEntry[]): Promise<unknown>
+  setTimer?: (callback: () => void, delay: number) => unknown
+}): CompletionDebugSink {
+  const setTimer = options.setTimer ?? ((callback, delay) => globalThis.setTimeout(callback, delay))
+  let queued: PersistedDebugEntry[] = []
+  let timer: unknown
+  const flush = () => {
+    timer = undefined
+    const entries = queued
+    queued = []
+    if (entries.length) {
+      try {
+        void options.sendBatch(entries).catch(() => undefined)
+      } catch {
+        // A content script can outlive an extension reload.
+      }
+    }
+  }
+  return (category, name, data) => {
+    if (!realPageCategories.has(category)) return
+    queued.push({ timestamp: Date.now(), category, name, data: clean(data) })
+    if (queued.length >= 50) {
+      flush()
+      return
+    }
+    timer ??= setTimer(flush, 250)
   }
 }
