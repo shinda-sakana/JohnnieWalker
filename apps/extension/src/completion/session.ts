@@ -47,7 +47,7 @@ export type CompletionEvent =
       revision: number
       candidates: string[]
     }
-  | { type: "prediction-failed" }
+  | { type: "prediction-failed"; streamCandidates?: StreamingCandidate[] }
   | { type: "stream-candidates-updated"; candidates: StreamingCandidate[] }
   | { type: "composition-started" }
   | { type: "composition-ended" }
@@ -261,7 +261,7 @@ export function reduceCompletion(
     case "stream-candidates-updated":
       return renderStream(state, event.candidates)
     case "prediction-failed": {
-      const usableStreamCandidates = state.streamCandidates?.filter(
+      const usableStreamCandidates = event.streamCandidates?.filter(
         candidate => candidate.terminal && candidate.selectable,
       )
       if (usableStreamCandidates?.length)

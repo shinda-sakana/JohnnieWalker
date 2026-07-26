@@ -119,7 +119,10 @@ export function createCompletionController(deps: {
                 effect.revision,
               )
             }
-            dispatch({ type: "prediction-failed" })
+            dispatch({
+              type: "prediction-failed",
+              streamCandidates: streamAssembler.list(),
+            })
           }
           const structure = adapter.readPageStructure?.()
           const streamInput: CompletionStreamRequest = {

@@ -33,14 +33,36 @@ describe("completion seed stream normalizer", () => {
     expect(events.at(-1)).toMatchObject({ type: "candidate-error", candidateId: "empty" })
   })
 
-  it("truncates provider overflow at one hundred Unicode code points", async () => {
+  it("accepts seed output above the one-hundred-point guidance", async () => {
     const events = []
-    for await (const event of normalizeSeedStream(chunks(["😀".repeat(120)]), "emoji", 1)) events.push(event)
+    const seed = "\u{1F600}".repeat(501)
+    for await (const event of normalizeSeedStream(chunks([seed]), "emoji", 1)) events.push(event)
     const text = events
       .filter(event => event.type === "append")
       .map(event => "text" in event ? event.text : "")
       .join("")
-    expect(Array.from(text)).toHaveLength(100)
+
+    expect(text).toBe(seed)
+    expect(events.filter(event => event.type === "append").map(event => event.sequence)).toEqual([
+      1,
+      2,
+    ])
     expect(events.at(-1)?.type).toBe("terminal")
+  })
+
+  it("rejects seed output above the pathological safety cap", async () => {
+    const events = []
+    for await (const event of normalizeSeedStream(
+      chunks(["\u{1F600}".repeat(1_001)]),
+      "overflow",
+      1,
+    ))
+      events.push(event)
+
+    expect(events.at(-1)).toMatchObject({
+      type: "candidate-error",
+      candidateId: "overflow",
+    })
+    expect(events.some(event => event.type === "terminal")).toBe(false)
   })
 })

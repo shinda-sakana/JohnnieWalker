@@ -3,6 +3,8 @@ import {
   completionStreamEnvelopeSchema,
   createNdjsonDecoder,
   encodeCompletionEvent,
+  splitCompletionAppendText,
+  streamedCandidateSafetyCapCodePoints,
   type CompletionStreamEnvelope,
 } from "./completion-stream"
 
@@ -58,5 +60,36 @@ describe("completion stream protocol", () => {
     ]
 
     expect(events.map(event => completionStreamEnvelopeSchema.parse(scoped(event)).event)).toEqual(events)
+  })
+
+  it("chunks astral append text without splitting code points and encodes every envelope", () => {
+    const text = `a${"\u{1F600}".repeat(501)}`
+    const chunks = splitCompletionAppendText(text)
+
+    expect(chunks.join("")).toBe(text)
+    expect(chunks.map(chunk => chunk.length)).toEqual([999, 4])
+    expect(chunks.map(chunk => Array.from(chunk).length)).toEqual([500, 2])
+    expect(
+      chunks.map((chunk, index) =>
+        encodeCompletionEvent(
+          scoped({ type: "append", candidateId: "astral", sequence: index + 1, text: chunk }),
+        ),
+      ),
+    ).toHaveLength(2)
+  })
+
+  it("chunks a safety-cap-sized astral candidate into schema-valid append events", () => {
+    const text = "\u{1F600}".repeat(streamedCandidateSafetyCapCodePoints)
+    const chunks = splitCompletionAppendText(text)
+
+    expect(chunks).toHaveLength(2)
+    expect(chunks.join("")).toBe(text)
+    chunks.forEach((chunk, index) => {
+      expect(() =>
+        completionStreamEnvelopeSchema.parse(
+          scoped({ type: "append", candidateId: "cap", sequence: index + 1, text: chunk }),
+        ),
+      ).not.toThrow()
+    })
   })
 })

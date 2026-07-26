@@ -408,6 +408,103 @@ describe("completion controller", () => {
     controller.destroy()
   })
 
+  it("does not restore stale full candidates when a branch-point replacement fails before its first event", async () => {
+    const test = harness()
+    let streamCall = 0
+    const stream = vi.fn(
+      async (_input: unknown, handlers: { onEvent(event: any): void }, signal?: AbortSignal) => {
+        streamCall++
+        if (streamCall === 2) throw new Error("replacement transport interrupted")
+        const scope = {
+          sessionId: "s",
+          requestFamilyId: "first-family",
+          anchorFingerprint: "anchor:1",
+          pageContextVersion: 0,
+          trieRevision: 1,
+          phase: "fast-seed" as const,
+        }
+        handlers.onEvent({
+          ...scope,
+          event: { type: "candidate-start", candidateId: "seed", baseRevision: 1 },
+        })
+        handlers.onEvent({
+          ...scope,
+          event: { type: "append", candidateId: "seed", sequence: 1, text: "ab" },
+        })
+        handlers.onEvent({
+          ...scope,
+          event: { type: "terminal", candidateId: "seed", sequence: 2 },
+        })
+        handlers.onEvent({
+          ...scope,
+          phase: "branch-expand",
+          event: { type: "fork", candidateId: "branch", parentCandidateId: "seed", forkOffset: 1 },
+        })
+        handlers.onEvent({
+          ...scope,
+          phase: "branch-expand",
+          event: { type: "append", candidateId: "branch", sequence: 1, text: "c" },
+        })
+        handlers.onEvent({
+          ...scope,
+          phase: "branch-expand",
+          event: { type: "terminal", candidateId: "branch", sequence: 2 },
+        })
+        await new Promise<void>(resolve =>
+          signal?.addEventListener("abort", () => resolve(), { once: true }),
+        )
+      },
+    )
+    const controller = createCompletionController({
+      adapters: [{ ...test.adapter, detect: () => true }],
+      popup: test.popup,
+      stream,
+      eventSource: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      getActiveTarget: () => ({}) as EventTarget,
+      pageUrl: "https://example.com/doc",
+      pageTitle: "Doc",
+      setTimer(callback) {
+        callback()
+        return 1
+      },
+      clearTimer: vi.fn(),
+    })
+
+    controller.start()
+    await vi.waitFor(() =>
+      expect(test.popup.show.mock.calls.at(-1)?.[0]).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: "seed", text: "ab" }),
+          expect.objectContaining({ id: "branch", text: "ac" }),
+        ]),
+      ),
+    )
+
+    test.editorListeners.forEach(listener =>
+      listener({ type: "before-input", inputType: "insertText", data: "a", isComposing: false }),
+    )
+    test.setContext({
+      before: "项目进入验证阶段a",
+      after: "",
+      blocks: ["当前段落"],
+    })
+    test.setFingerprint("anchor:typed")
+    test.editorListeners.forEach(listener =>
+      listener({ type: "input", inputType: "insertText", data: "a", isComposing: false }),
+    )
+
+    await vi.waitFor(() => expect(stream).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(test.popup.close.mock.calls.length).toBeGreaterThan(1))
+    const visibleAfterFailure = test.popup.show.mock.calls.at(-1)?.[0] ?? []
+    expect(visibleAfterFailure.map((candidate: { text: string }) => candidate.text)).not.toEqual(
+      expect.arrayContaining(["ab", "ac"]),
+    )
+
+    controller.select("seed")
+    expect(test.inserted).toBe("")
+    controller.destroy()
+  })
+
   it("waits 1000ms before requesting and renders every returned branch", async () => {
     const test = harness()
     test.controller.start()

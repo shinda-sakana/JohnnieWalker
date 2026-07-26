@@ -5,6 +5,25 @@ const id = z.string().min(1).max(200)
 const sequence = z.number().int().positive()
 
 export const streamedCandidateSafetyCapCodePoints = 1_000
+export const completionStreamAppendMaxUtf16Units = 1_000
+
+export function splitCompletionAppendText(text: string): string[] {
+  const chunks: string[] = []
+  let chunk = ""
+  let chunkUnits = 0
+  for (const point of text) {
+    if (chunkUnits + point.length > completionStreamAppendMaxUtf16Units) {
+      if (chunk) chunks.push(chunk)
+      chunk = point
+      chunkUnits = point.length
+    } else {
+      chunk += point
+      chunkUnits += point.length
+    }
+  }
+  if (chunk) chunks.push(chunk)
+  return chunks
+}
 
 export const completionStreamEventSchema = z.discriminatedUnion("type", [
   z.object({
@@ -16,7 +35,7 @@ export const completionStreamEventSchema = z.discriminatedUnion("type", [
     type: z.literal("append"),
     candidateId: id,
     sequence,
-    text: z.string().min(1).max(1_000),
+    text: z.string().min(1).max(completionStreamAppendMaxUtf16Units),
   }),
   z.object({
     type: z.literal("fork"),

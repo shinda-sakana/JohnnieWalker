@@ -1,6 +1,7 @@
 import {
   buildFastSeedPrompt,
   completionStreamRequestSchema,
+  splitCompletionAppendText,
   streamedCandidateSafetyCapCodePoints,
   type CompletionStreamEnvelope,
   type CompletionStreamRequest,
@@ -174,15 +175,17 @@ export function createCompletionStreamService(deps: {
               }
               const delta = parsedEvent.text.slice(branch.emittedText.length)
               if (delta) {
-                if (signal?.aborted) return
-                yield {
-                  ...expansionScope,
-                  event: {
-                    type: "append",
-                    candidateId,
-                    sequence: branch.nextSequence++,
-                    text: delta,
-                  },
+                for (const text of splitCompletionAppendText(delta)) {
+                  if (signal?.aborted) return
+                  yield {
+                    ...expansionScope,
+                    event: {
+                      type: "append",
+                      candidateId,
+                      sequence: branch.nextSequence++,
+                      text,
+                    },
+                  }
                 }
                 branch.emittedText = parsedEvent.text
               }

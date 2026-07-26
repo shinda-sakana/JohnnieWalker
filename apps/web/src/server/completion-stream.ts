@@ -1,4 +1,8 @@
-import type { CompletionStreamEvent } from "@browser-distill/shared"
+import {
+  splitCompletionAppendText,
+  streamedCandidateSafetyCapCodePoints,
+  type CompletionStreamEvent,
+} from "@browser-distill/shared"
 
 const unsupportedControl = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u
 
@@ -17,12 +21,18 @@ export async function* normalizeSeedStream(
       yield { type: "candidate-error", candidateId, message: "Seed contains unsupported control characters" }
       return
     }
-    const remaining = 100 - length
-    if (remaining <= 0) break
-    const text = Array.from(chunk).slice(0, remaining).join("")
-    if (!text) continue
-    length += Array.from(text).length
-    yield { type: "append", candidateId, sequence: ++sequence, text }
+    const chunkLength = Array.from(chunk).length
+    if (length + chunkLength > streamedCandidateSafetyCapCodePoints) {
+      yield {
+        type: "candidate-error",
+        candidateId,
+        message: `Seed exceeds ${streamedCandidateSafetyCapCodePoints} Unicode code points`,
+      }
+      return
+    }
+    length += chunkLength
+    for (const text of splitCompletionAppendText(chunk))
+      yield { type: "append", candidateId, sequence: ++sequence, text }
   }
 
   if (length === 0) {

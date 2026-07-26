@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { completionStreamEnvelopeSchema, encodeCompletionEvent } from "@browser-distill/shared"
 import { createCompletionStreamService } from "./completion-stream-service"
 
 function deferred() {
@@ -269,6 +270,39 @@ describe("completion stream service", () => {
     expect(events).not.toContainEqual(
       expect.objectContaining({
         event: expect.objectContaining({ type: "candidate-error", candidateId: "branch-1" }),
+      }),
+    )
+  })
+
+  it("emits a safety-cap-sized astral expansion as schema-valid append chunks", async () => {
+    const candidate = "\u{1F600}".repeat(1_000)
+    const model = {
+      streamSeed: vi.fn(async function* () {
+        yield "seed"
+      }),
+      streamExpansion: vi.fn(async function* () {
+        yield `${JSON.stringify({ text: candidate })}\n`
+      }),
+    }
+    const service = createCompletionStreamService({ model })
+    const events: any[] = []
+
+    for await (const envelope of service.open(input)) events.push(envelope)
+
+    const appends = events.filter(
+      envelope => envelope.phase === "branch-expand" && envelope.event.type === "append",
+    )
+    expect(appends.map(envelope => envelope.event.sequence)).toEqual([1, 2])
+    expect(appends.map(envelope => envelope.event.text.length)).toEqual([1_000, 1_000])
+    expect(appends.map(envelope => Array.from(envelope.event.text).length)).toEqual([500, 500])
+    appends.forEach(envelope => {
+      expect(() => completionStreamEnvelopeSchema.parse(envelope)).not.toThrow()
+      expect(() => encodeCompletionEvent(envelope)).not.toThrow()
+    })
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        phase: "branch-expand",
+        event: { type: "terminal", candidateId: "branch-1", sequence: 3 },
       }),
     )
   })

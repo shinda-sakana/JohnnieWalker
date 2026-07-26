@@ -278,7 +278,10 @@ describe("completion session", () => {
       ],
     })
 
-    const failed = reduceCompletion(streamed.state, { type: "prediction-failed" })
+    const failed = reduceCompletion(streamed.state, {
+      type: "prediction-failed",
+      streamCandidates: streamed.state.streamCandidates,
+    })
 
     expect(failed.state.phase).toBe("showing")
     expect(failed.state.streamCandidates?.map(candidate => candidate.id)).toEqual([
@@ -308,11 +311,64 @@ describe("completion session", () => {
       ],
     })
 
-    const failed = reduceCompletion(streamed.state, { type: "prediction-failed" })
+    const failed = reduceCompletion(streamed.state, {
+      type: "prediction-failed",
+      streamCandidates: streamed.state.streamCandidates,
+    })
 
     expect(failed.state.phase).toBe("backoff")
     expect(failed.state.streamCandidates).toBeUndefined()
     expect(failed.effects).toContainEqual({ type: "close-popup" })
+  })
+
+  it("does not restore stale prior-family candidates when the current stream has no survivors", () => {
+    const anchored = reduceCompletion(initialCompletionState(), {
+      type: "anchor-changed",
+      anchor: "editor:1",
+    }).state
+    const stale = reduceCompletion(anchored, {
+      type: "stream-candidates-updated",
+      candidates: [
+        { id: "old", text: "full old candidate", terminal: true, selectable: true, sourceRank: 0 },
+      ],
+    }).state
+
+    const failed = reduceCompletion(stale, {
+      type: "prediction-failed",
+      streamCandidates: [],
+    })
+
+    expect(failed.state.phase).toBe("backoff")
+    expect(failed.state.streamCandidates).toBeUndefined()
+    expect(failed.effects).toContainEqual({ type: "close-popup" })
+  })
+
+  it("retains only explicitly supplied current-family terminal survivors", () => {
+    const anchored = reduceCompletion(initialCompletionState(), {
+      type: "anchor-changed",
+      anchor: "editor:1",
+    }).state
+    const stale = reduceCompletion(anchored, {
+      type: "stream-candidates-updated",
+      candidates: [
+        { id: "old", text: "full old candidate", terminal: true, selectable: true, sourceRank: 0 },
+      ],
+    }).state
+    const current = [
+      { id: "new", text: "current candidate", terminal: true, selectable: true, sourceRank: 0 },
+    ]
+
+    const failed = reduceCompletion(stale, {
+      type: "prediction-failed",
+      streamCandidates: current,
+    })
+
+    expect(failed.state.phase).toBe("showing")
+    expect(failed.state.streamCandidates).toEqual(current)
+    expect(failed.effects[0]).toMatchObject({
+      type: "render-popup",
+      candidates: [expect.objectContaining({ id: "new", text: "current candidate" })],
+    })
   })
 })
 

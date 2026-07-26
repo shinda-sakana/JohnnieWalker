@@ -164,3 +164,57 @@ P95 was not measured; no synthetic performance claim is made.
 ### Concerns
 
 No functional blocker. Production P95 remains unmeasured and should be established with real telemetry rather than inferred from unit-test timings.
+
+## Second Authorized Fix Wave
+
+### Status
+
+Complete. Seed and expansion length handling now share one pathological code-point cap, astral append deltas are schema-valid at the cap, and transport failure preservation is scoped to the current request family.
+
+### RED Evidence
+
+- Seed and shared protocol cycle:
+  - `pnpm --filter @browser-distill/web test -- completion-stream.test.ts` failed 2 of 5 tests: a 501-emoji seed was truncated to 100 code points and a 1001-code-point seed incorrectly terminalized.
+  - `pnpm --filter @browser-distill/shared test -- completion-stream.test.ts` failed 2 of 5 tests because the Unicode-safe append chunker did not exist.
+- Expansion envelope cycle:
+  - `pnpm --filter @browser-distill/web test -- completion-stream-service.test.ts` failed 1 of 15 tests because a 1000-emoji expansion emitted one 2000-UTF-16-unit append instead of two schema-valid appends.
+- Request-family failure cycle:
+  - `pnpm --filter @browser-distill/extension test -- session.test.ts controller.test.ts` failed 3 of 32 tests.
+  - The reducer restored the old family when given no current survivors, ignored explicitly supplied current terminal survivors, and the controller kept the stale rows visible after the replacement failed before its first event.
+
+### GREEN Evidence
+
+- `pnpm --filter @browser-distill/web test -- completion-stream.test.ts` - 5 of 5 tests passed.
+- `pnpm --filter @browser-distill/shared test -- completion-stream.test.ts` - 5 of 5 tests passed.
+- `pnpm --filter @browser-distill/web test -- completion-stream-service.test.ts completion-stream.test.ts` - 20 of 20 tests passed.
+- `pnpm --filter @browser-distill/extension test -- session.test.ts controller.test.ts` - 32 of 32 tests passed.
+- A 501-code-point seed is retained and terminalized, while a 1001-code-point seed emits a candidate error and no terminal.
+- The shared append splitter preserves code points, reconstructs the original text exactly, and keeps every chunk at or below 1000 UTF-16 units.
+- A safety-cap-sized 1000-emoji expansion emits two 500-code-point append envelopes with contiguous sequences followed by terminal sequence 3; every envelope parses and encodes.
+- Stream failure candidates are passed explicitly from the current assembler snapshot. An empty replacement family cannot restore stale pre-input rows, while terminal candidates emitted by the current family remain visible after later transport failure.
+
+### Full Verification
+
+- `pnpm --filter @browser-distill/web test` - 30 files, 183 tests passed.
+- `pnpm --filter @browser-distill/web typecheck` - passed with exit code 0.
+- `pnpm --filter @browser-distill/extension test` - 21 files, 111 tests passed.
+- `pnpm --filter @browser-distill/extension typecheck` - passed with exit code 0.
+- `pnpm --filter @browser-distill/shared test` - 4 files, 28 tests passed.
+- `pnpm --filter @browser-distill/shared typecheck` - passed with exit code 0.
+- `git diff --check` - passed.
+
+### Self-Review
+
+- Confirmed seed and expansion candidate policies both use `streamedCandidateSafetyCapCodePoints`; 50-100 remains prompt guidance only.
+- Confirmed both server append emitters use `splitCompletionAppendText`, which iterates Unicode code points and bounds serialized append text by the schema's named UTF-16-unit maximum.
+- Confirmed chunked append sequence numbers remain contiguous and cancellation is checked before every expansion append boundary.
+- Confirmed the failure reducer never consults `state.streamCandidates` for survivors; stream callers pass the current assembler snapshot and non-stream failures pass none.
+- Confirmed the controller branch-point regression consumes matching input, starts a replacement, fails before its first event, and proves stale rows are neither restored nor selectable.
+
+### Performance
+
+P95 was not measured; no synthetic performance claim is made.
+
+### Concerns
+
+No functional blocker. Production P95 remains unmeasured and should be established with real telemetry.
