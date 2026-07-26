@@ -26,7 +26,10 @@ export interface ModelGateway {
   embedMany?(values: string[]): Promise<number[][]>
   retrievalTerms?(text: string): Promise<string[]>
   completionTerms?(prompt: string, signal?: AbortSignal): Promise<string[]>
-  distill(prompt: string): Promise<DomainDistillResult>
+  distill(
+    prompt: string,
+    constraints?: { allowedSkillIds: string[]; domain?: string },
+  ): Promise<DomainDistillResult>
   reviewPreference(prompt: string): Promise<PreferenceReviewResult>
   reconcile?(prompt: string): Promise<CardReconciliationResult>
   complete?(prompt: string, toolbox: CompletionSkillToolbox): Promise<CompletionCandidateBatch>
@@ -81,6 +84,7 @@ export function createServices(
                 files: skill.currentVersion.files,
               })),
             ),
+            { allowedSkillIds: existing.map(skill => skill.id), domain },
           ),
         )
         const operations: DomainSkillMutationOperation[] = result.skillOperations.map(operation => {

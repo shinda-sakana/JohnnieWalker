@@ -293,7 +293,7 @@ describe("business services", () => {
 
   it("supplies only normalized current-domain skills to distillation", async () => {
     const { db } = setup()
-    db.applyDomainSkillVersion({
+    const sameRoot = db.applyDomainSkillVersion({
       domain: "example.com",
       slug: "same-root",
       name: "Same root",
@@ -311,9 +311,17 @@ describe("business services", () => {
       sourceUrl: "https://other.test/source",
       changeSummary: "Created",
     })
-    const distill = vi.fn(async (prompt: string) => {
+    const distill = vi.fn(
+      async (
+        prompt: string,
+        constraints?: { allowedSkillIds: string[]; domain?: string },
+      ) => {
       expect(prompt).toContain("Same root")
       expect(prompt).not.toContain("Other root")
+      expect(constraints).toEqual({
+        allowedSkillIds: [sameRoot.skill.id],
+        domain: "example.com",
+      })
       return {
         skillOperations: [
           {
@@ -326,7 +334,8 @@ describe("business services", () => {
           },
         ],
       }
-    })
+      },
+    )
     const services = createServices(db, { ...model, distill }, { materialize: async () => "test" })
 
     await services.distillPage({

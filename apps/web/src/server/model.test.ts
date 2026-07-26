@@ -405,4 +405,72 @@ describe("DeepSeek model gateway", () => {
     expect(report).toHaveBeenCalledOnce()
     report.mockRestore()
   })
+
+  it("retries an initial update whose Skill ID is outside the request allowlist", async () => {
+    const valid = {
+      skillOperations: [
+        {
+          operation: "update" as const,
+          skillId: "238a7768-2af3-4a9f-862f-8f7df9f4098f",
+          files: { "SKILL.md": "# Promise behavior\n" },
+          changeSummary: "Integrated shared chain behavior",
+        },
+      ],
+    }
+    generateText
+      .mockResolvedValueOnce({
+        output: {
+          ...valid,
+          skillOperations: [
+            { ...valid.skillOperations[0], skillId: "promise-resolve-behavior" },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({ output: valid })
+      .mockResolvedValueOnce({ output: valid })
+
+    await expect(
+      createDeepSeekGateway("test-key").distill("Distill", {
+        allowedSkillIds: [valid.skillOperations[0].skillId],
+        domain: "kimi.com",
+      }),
+    ).resolves.toEqual(valid)
+    expect(generateText).toHaveBeenCalledTimes(3)
+    expect(generateText.mock.calls[1][0].prompt).toContain("promise-resolve-behavior")
+    expect(generateText.mock.calls[1][0].prompt).toContain(valid.skillOperations[0].skillId)
+  })
+
+  it("retries invalid editorial targets and falls back to the valid candidate", async () => {
+    const report = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const candidate = {
+      skillOperations: [
+        {
+          operation: "update" as const,
+          skillId: "allowed-id",
+          files: { "SKILL.md": "# Valid candidate\n" },
+          changeSummary: "Integrated source limits",
+        },
+      ],
+    }
+    const invalidReview = {
+      ...candidate,
+      skillOperations: [{ ...candidate.skillOperations[0], skillId: "invented-id" }],
+    }
+    generateText
+      .mockResolvedValueOnce({ output: candidate })
+      .mockResolvedValueOnce({ output: invalidReview })
+      .mockResolvedValueOnce({ output: invalidReview })
+
+    await expect(
+      createDeepSeekGateway("test-key").distill("Distill", {
+        allowedSkillIds: ["allowed-id"],
+        domain: "example.com",
+      }),
+    ).resolves.toEqual(candidate)
+    expect(generateText).toHaveBeenCalledTimes(3)
+    expect(generateText.mock.calls[2][0].prompt).toContain("invented-id")
+    expect(generateText.mock.calls[2][0].prompt).toContain("allowed-id")
+    expect(report).toHaveBeenCalledOnce()
+    report.mockRestore()
+  })
 })

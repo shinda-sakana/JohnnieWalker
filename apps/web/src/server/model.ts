@@ -228,16 +228,29 @@ export function createDeepSeekGateway(
       })
       for await (const chunk of result.textStream) yield chunk
     },
-    async distill(prompt) {
+    async distill(prompt, constraints) {
       requireKey()
+      const parseConstrainedDistillResult = (value: unknown) => {
+        const result = parseDistillResult(value)
+        if (!constraints) return result
+        const allowed = new Set(constraints.allowedSkillIds)
+        const invalid = result.skillOperations.find(
+          operation => operation.operation === "update" && !allowed.has(operation.skillId!),
+        )
+        if (invalid?.operation === "update")
+          throw new Error(
+            `Domain Skill update target "${invalid.skillId}" is not allowed for domain "${constraints.domain ?? "unknown"}". Allowed Skill IDs: ${constraints.allowedSkillIds.length ? constraints.allowedSkillIds.join(", ") : "none"}.`,
+          )
+        return result
+      }
       const candidate = await generateJson(
         `${prompt}\n\n${distillOutputInstruction}`,
-        parseDistillResult,
+        parseConstrainedDistillResult,
       )
       try {
         return await generateJson(
           `${buildSkillQualityReviewPrompt(prompt, candidate)}\n\n${distillOutputInstruction}`,
-          parseDistillResult,
+          parseConstrainedDistillResult,
         )
       } catch (error) {
         console.warn("Skill quality review failed; using validated candidate", error)
