@@ -3,6 +3,7 @@ import {
   buildCardReconciliationPrompt,
   buildCompletionPrompt,
   buildFastSeedPrompt,
+  buildCaretAttentionWindow,
   buildCompletionTermPrompt,
   buildPreparedCompletionPrompt,
   buildDistillPrompt,
@@ -21,6 +22,53 @@ describe("prompt builders", () => {
     terms: ["project rollout"],
     knowledgeSkills: [{ skillId: "skill", versionId: "v1", name: "Rollout", summary: "Delivery", files: { "SKILL.md": "# Exact knowledge", "references/detail.md": "Complete detail" } }],
   }
+
+  const node = (id: string, domPath: number[], directText: string, tag = "p") => ({
+    id, childIds: [], domPath, tag, attributes: {}, directText,
+    stats: { childCount: 0, textChars: Array.from(directText).length },
+  })
+  const topicShiftActive = node("active-beef", [2, 4], "牛肉产业分析")
+  const topicShiftAdjacent = node("adjacent-beef", [2, 3], "进口供需与养殖成本")
+  const topicShiftNearby = node("nearby-beef", [2, 5, 0], "消费需求变化")
+  const topicShiftBackground = node("background-api", [9], "DeepSeek API 定价")
+  const topicShiftDocument = {
+    treeId: "topic-tree", treeVersion: 3, activeNodeId: topicShiftActive.id,
+    initialDisclosure: {
+      treeId: "topic-tree", version: 3,
+      nodes: [
+        { ...topicShiftAdjacent, depth: 2 },
+        { ...topicShiftActive, depth: 2 },
+        { ...topicShiftNearby, depth: 3 },
+        { ...topicShiftBackground, depth: 1 },
+      ],
+    },
+    caretDisclosure: {
+      treeId: "topic-tree", version: 3, activeNodeId: topicShiftActive.id,
+      ancestors: [], active: topicShiftActive,
+      precedingSiblings: [topicShiftAdjacent], followingSiblings: [], children: [],
+      caret: { before: "此前讨论 DeepSeek 定价。\n现在转向牛肉产业", after: "" },
+    },
+    semanticSignature: {
+      regionKey: topicShiftActive.id,
+      digest: "beef-topic",
+      tokens: ["deepseek", "定价", "牛肉产业"],
+    },
+    recentEdits: [],
+  }
+
+  it("serializes a structurally ordered caret attention window", () => {
+    const window = buildCaretAttentionWindow(topicShiftDocument)
+    expect(window.indexOf('<caret-focus priority="highest">'))
+      .toBeLessThan(window.indexOf('<structural-neighborhood priority="high">'))
+    expect(window.indexOf('<structural-neighborhood priority="high">'))
+      .toBeLessThan(window.indexOf('<nearby-context priority="medium">'))
+    expect(window.indexOf('<nearby-context priority="medium">'))
+      .toBeLessThan(window.indexOf('<document-background priority="low">'))
+    expect(window).toContain("牛肉产业")
+    expect(window).toContain("进口供需")
+    expect(window).toContain("消费需求变化")
+    expect(window).toContain("DeepSeek API 定价")
+  })
 
   it("builds a strict untrusted structural term prompt without Skill bodies", () => {
     const prompt = buildCompletionTermPrompt(prepared.document)

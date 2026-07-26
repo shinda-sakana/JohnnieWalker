@@ -9,6 +9,72 @@ import type { CompletionRequest } from "./completion"
 import type { CompletionFastContext } from "./completion-stream"
 import type { CompletionDocumentContext, PreparedCompletionContext } from "./completion-stream"
 
+type AttentionNode = CompletionDocumentContext["caretDisclosure"]["active"]
+
+const escapeAttentionText = (value: string) => value.replace(/<\//g, "<\\/")
+
+const compactAttentionNodes = (nodes: AttentionNode[], textBudget = Number.POSITIVE_INFINITY) => {
+  let remaining = textBudget
+  return nodes.map(node => {
+    const directText = Array.from(node.directText).slice(0, Math.max(0, remaining)).join("")
+    remaining -= Array.from(directText).length
+    return {
+      tag: node.tag,
+      ...(node.role ? { role: node.role } : {}),
+      domPath: node.domPath,
+      directText,
+    }
+  })
+}
+
+const commonPathPrefixLength = (left: number[], right: number[]) => {
+  let index = 0
+  while (index < left.length && index < right.length && left[index] === right[index]) index++
+  return index
+}
+
+const domPathDistance = (left: number[], right: number[]) => {
+  const common = commonPathPrefixLength(left, right)
+  return left.length - common + right.length - common
+}
+
+const attentionLayer = (name: string, priority: string, value: unknown) => {
+  const content = Array.isArray(value) && value.length === 0 ? "None" : JSON.stringify(value)
+  return `<${name} priority="${priority}">\n${escapeAttentionText(content)}\n</${name}>`
+}
+
+export function buildCaretAttentionWindow(context: CompletionDocumentContext): string {
+  const caret = context.caretDisclosure
+  const structuralNodes = [
+    ...caret.ancestors,
+    ...caret.precedingSiblings,
+    ...caret.followingSiblings,
+    ...caret.children,
+  ]
+  const represented = new Set([caret.active.id, ...structuralNodes.map(node => node.id)])
+  const remaining = context.initialDisclosure.nodes
+    .map((node, documentOrder) => ({ node, documentOrder, distance: domPathDistance(caret.active.domPath, node.domPath) }))
+    .filter(item => !represented.has(item.node.id))
+  const nearby = remaining
+    .filter(item => item.distance <= 4)
+    .sort((left, right) => left.distance - right.distance || left.documentOrder - right.documentOrder)
+  const nearbyIds = new Set(nearby.map(item => item.node.id))
+  const background = remaining
+    .filter(item => !nearbyIds.has(item.node.id))
+    .sort((left, right) => left.documentOrder - right.documentOrder)
+
+  return [
+    attentionLayer("caret-focus", "highest", {
+      before: caret.caret.before,
+      after: caret.caret.after,
+      active: compactAttentionNodes([caret.active])[0],
+    }),
+    attentionLayer("structural-neighborhood", "high", compactAttentionNodes(structuralNodes)),
+    attentionLayer("nearby-context", "medium", compactAttentionNodes(nearby.map(item => item.node), 8_000)),
+    attentionLayer("document-background", "low", compactAttentionNodes(background.map(item => item.node), 8_000)),
+  ].join("\n\n")
+}
+
 export function buildCompletionTermPrompt(context: CompletionDocumentContext) {
   return `Generate the most central and representative literal search terms for matching local Knowledge Skills to this document location. Preserve the source language. Return only strict JSON shaped as {"terms":["..."]}, with 1 to 6 concise distinct terms.
 
