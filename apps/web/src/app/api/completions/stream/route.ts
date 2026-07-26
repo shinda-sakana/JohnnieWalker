@@ -4,6 +4,7 @@ import {
 } from "@browser-distill/shared"
 import { NextResponse } from "next/server"
 import { runtime } from "@/server/runtime"
+import { appendCompletionDiagnostics } from "../../../../server/completion-diagnostic-log"
 import { failure } from "../../_response"
 
 const extensionOrigin = (request: Request) => {
@@ -36,6 +37,21 @@ export async function POST(request: Request) {
             controller.enqueue(encoder.encode(encodeCompletionEvent(envelope)))
           controller.close()
         } catch (error) {
+          const cause = error instanceof Error ? error.cause : undefined
+          try {
+            appendCompletionDiagnostics([{
+              category: "server",
+              name: "route-stream-pump-failure",
+              data: {
+                errorName: error instanceof Error ? error.name : typeof error,
+                message: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+                cause: cause instanceof Error
+                  ? { name: cause.name, message: cause.message, stack: cause.stack }
+                  : cause,
+              },
+            }])
+          } catch {}
           controller.error(error)
         }
       },
