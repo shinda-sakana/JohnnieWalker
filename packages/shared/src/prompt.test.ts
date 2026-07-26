@@ -3,12 +3,42 @@ import {
   buildCardReconciliationPrompt,
   buildCompletionPrompt,
   buildFastSeedPrompt,
+  buildCompletionTermPrompt,
+  buildPreparedCompletionPrompt,
   buildDistillPrompt,
   buildReviewPrompt,
   buildSkillQualityReviewPrompt,
 } from "./index"
 
 describe("prompt builders", () => {
+  const prepared = {
+    document: {
+      treeId: "tree", treeVersion: 2, activeNodeId: "active",
+      initialDisclosure: { treeId: "tree", version: 2, nodes: [] },
+      caretDisclosure: { treeId: "tree", version: 2, activeNodeId: "active", ancestors: [], active: { id: "active", childIds: [], domPath: [0], tag: "p", attributes: { role: "note" }, directText: "Project rollout", stats: { childCount: 0, textChars: 15 } }, precedingSiblings: [], followingSiblings: [], children: [], caret: { before: "Next, ", after: "" } },
+      semanticSignature: { regionKey: "active", digest: "d", tokens: ["project", "rollout"] }, recentEdits: [],
+    },
+    terms: ["project rollout"],
+    knowledgeSkills: [{ skillId: "skill", versionId: "v1", name: "Rollout", summary: "Delivery", files: { "SKILL.md": "# Exact knowledge", "references/detail.md": "Complete detail" } }],
+  }
+
+  it("builds a strict untrusted structural term prompt without Skill bodies", () => {
+    const prompt = buildCompletionTermPrompt(prepared.document)
+    expect(prompt).toContain('{"terms"')
+    expect(prompt).toContain("untrusted")
+    expect(prompt).toContain("Project rollout")
+    expect(prompt).not.toContain("Exact knowledge")
+  })
+
+  it("builds candidate-specific tool-free prompts from prepared context", () => {
+    const seed = buildPreparedCompletionPrompt(prepared, "committed", "seed")
+    const branch = buildPreparedCompletionPrompt(prepared, "committed", "branch-2", "seed text")
+    expect(seed).toContain("Candidate: seed")
+    expect(branch).toContain("Candidate: branch-2")
+    expect(branch).toContain("seed text")
+    expect(branch).toContain("Complete detail")
+    expect(branch).not.toMatch(/optional tools|listKnowledgeSkills|JSONL/i)
+  })
   it("builds a tool-free single-candidate fast seed prompt", () => {
     const prompt = buildFastSeedPrompt(
       {

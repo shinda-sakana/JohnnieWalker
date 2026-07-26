@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   completionStreamEnvelopeSchema,
+  completionStreamRequestSchema,
+  preparedKnowledgeSkillSchema,
   createNdjsonDecoder,
   encodeCompletionEvent,
   splitCompletionAppendText,
@@ -60,6 +62,36 @@ describe("completion stream protocol", () => {
     ]
 
     expect(events.map(event => completionStreamEnvelopeSchema.parse(scoped(event)).event)).toEqual(events)
+  })
+
+  it("accepts preparation lifecycle events", () => {
+    const events: CompletionStreamEnvelope["event"][] = [
+      { type: "preparation-status", stage: "document-structure" },
+      { type: "preparation-status", stage: "knowledge-match" },
+      { type: "preparation-status", stage: "completion-generation" },
+      { type: "preparation-error", stage: "knowledge-match", message: "term model failed", retryable: true },
+    ]
+    events.forEach(event => expect(completionStreamEnvelopeSchema.parse(scoped(event)).event).toEqual(event))
+  })
+
+  it("requires structural document context and preserves complete Skill file maps", () => {
+    const request = {
+      pageUrl: "https://example.com/doc", pageTitle: "Doc", before: "a", after: "b", blocks: [],
+      committedText: "", anchorFingerprint: "anchor", revision: 1,
+      sessionId: "session", requestFamilyId: "family", pageContextVersion: 1, trieRevision: 0,
+      documentContext: {
+        treeId: "tree", treeVersion: 2, activeNodeId: "n-2",
+        initialDisclosure: { treeId: "tree", version: 2, nodes: [] },
+        caretDisclosure: { treeId: "tree", version: 2, activeNodeId: "n-2", ancestors: [], active: { id: "n-2", childIds: [], domPath: [0], tag: "p", attributes: {}, directText: "hello", stats: { childCount: 0, textChars: 5 } }, precedingSiblings: [], followingSiblings: [], children: [], caret: { before: "hel", after: "lo" } },
+        semanticSignature: { regionKey: "n-2", digest: "digest", tokens: ["hello"] }, recentEdits: [],
+      },
+    }
+    expect(completionStreamRequestSchema.parse(request).documentContext.treeId).toBe("tree")
+    expect(() => completionStreamRequestSchema.parse({ ...request, documentContext: undefined, fastContext: {} })).toThrow()
+    expect(preparedKnowledgeSkillSchema.parse({
+      skillId: "s", versionId: "v", name: "Skill", summary: "Summary",
+      files: { "SKILL.md": "root", "references/long.md": "x".repeat(50_000) },
+    }).files["references/long.md"]).toHaveLength(50_000)
   })
 
   it("chunks astral append text without splitting code points and encodes every envelope", () => {
