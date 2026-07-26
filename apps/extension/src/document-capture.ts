@@ -1,4 +1,4 @@
-import type { CaptureDocument, CaptureNode } from "@browser-distill/document-reader"
+import type { CaptureDocument, CaptureNode, LiveTreeState } from "@browser-distill/document-reader"
 
 export type DomNodeLike = {
   nodeType: number
@@ -109,9 +109,36 @@ export function captureDocumentFromDom(documentObject: Document, maximumDepth = 
   }
 }
 
+export function captureDocumentFromLiveTree(state: LiveTreeState): CaptureDocument {
+  const visit = (nodeId: string): CaptureNode => {
+    const node = state.nodes[nodeId]
+    if (!node) throw new Error(`Live tree references missing node ${nodeId}`)
+    return {
+      tag: node.tag,
+      attributes: node.attributes,
+      ...(node.boundary ? { boundary: node.boundary } : {}),
+      ...(node.directText ? { text: node.directText } : {}),
+      children: node.childIds.map(visit),
+    }
+  }
+  return {
+    title: state.title,
+    url: state.url,
+    metadata: { liveTreeId: state.treeId, liveTreeVersion: state.version },
+    root: visit(state.rootId),
+  }
+}
+
 export async function captureCurrentDocument(): Promise<CaptureDocument> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   if (!tab.id) throw new Error("No active tab")
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "live-tree-export-active", tabId: tab.id }) as
+      { ok?: boolean; value?: LiveTreeState }
+    if (response?.ok && response.value) return captureDocumentFromLiveTree(response.value)
+  } catch {
+    // A tab opened before the content script was installed has no live tree yet.
+  }
   const [{ result }] = await chrome.scripting.executeScript({
     target: { tabId: tab.id, allFrames: false },
     world: "MAIN",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { captureDomNode, domPathForNode, type DomNodeLike } from "./document-capture"
+import { captureDocumentFromLiveTree, captureDomNode, domPathForNode, type DomNodeLike } from "./document-capture"
 
 const text = (value: string): DomNodeLike => ({ nodeType: 3, nodeValue: value })
 const element = (
@@ -70,5 +70,19 @@ describe("DOM snapshot capture", () => {
       children: [{ tag: "section", attributes: {}, children: [] }],
     })
     expect(domPathForNode(paragraph, root)).toEqual([0, 0])
+  })
+
+  it("reuses the authoritative live tree for distillation without duplicating descendants", () => {
+    const capture = captureDocumentFromLiveTree({
+      treeId: "tree", version: 4, title: "Live", url: "https://example.com", rootId: "root",
+      nodes: {
+        root: { id: "root", childIds: ["section"], domPath: [], tag: "body", attributes: {}, directText: "", aggregateText: "HeadingBody", stats: { childCount: 1, textChars: 11 } },
+        section: { id: "section", parentId: "root", childIds: [], domPath: [0], tag: "section", attributes: { role: "main" }, directText: "HeadingBody", aggregateText: "HeadingBody", stats: { childCount: 0, textChars: 11 } },
+      },
+    })
+    expect(capture).toEqual({
+      title: "Live", url: "https://example.com", metadata: { liveTreeId: "tree", liveTreeVersion: 4 },
+      root: { tag: "body", attributes: {}, children: [{ tag: "section", attributes: { role: "main" }, text: "HeadingBody", children: [] }] },
+    })
   })
 })

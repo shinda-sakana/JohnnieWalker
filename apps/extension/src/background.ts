@@ -28,6 +28,15 @@ chrome.runtime.onConnect.addListener(port => {
 })
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "live-tree-export-active") {
+    const tabId = Number(message.tabId)
+    if (!Number.isInteger(tabId) || tabId < 0) return false
+    void treeRegistry.export(tabId).then(
+      value => sendResponse({ ok: true, value }),
+      error => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+    )
+    return true
+  }
   if (isLiveTreeMessage(message)) {
     const tabId = sender.tab?.id
     const frameId = sender.frameId ?? 0
