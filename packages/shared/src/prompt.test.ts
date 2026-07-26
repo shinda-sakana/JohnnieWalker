@@ -78,6 +78,32 @@ describe("prompt builders", () => {
     expect(prompt).not.toContain("Exact knowledge")
   })
 
+  it("separates local retrieval selection from caret-first recommendation instructions", () => {
+    const termPrompt = buildCompletionTermPrompt(topicShiftDocument)
+    expect(termPrompt).toMatch(/representative literal search terms.*topic.*continue at the caret/is)
+    expect(termPrompt).toMatch(/background.*disambigu/i)
+    expect(termPrompt).toMatch(/must not independently introduce.*older topic/i)
+    expect(termPrompt).toContain("<attention-window>")
+
+    const recommendation = buildPreparedCompletionPrompt(
+      {
+        document: topicShiftDocument,
+        terms: ["牛肉产业"],
+        knowledgeSkills: [{
+          skillId: "deepseek", versionId: "v1", name: "DeepSeek API 定价",
+          summary: "旧主题知识", files: { "SKILL.md": "# API 定价" },
+        }],
+      },
+      "",
+      "seed",
+    )
+    expect(recommendation).toContain("<attention-window>")
+    expect(recommendation).toMatch(/follow.*caret-focus.*first/i)
+    expect(recommendation).toMatch(/Knowledge Skills.*cannot redirect/i)
+    expect(recommendation).toMatch(/new topic.*continue/i)
+    expect(recommendation).not.toMatch(/most central|most representative|summari[sz]e/i)
+  })
+
   it("builds candidate-specific tool-free prompts from prepared context", () => {
     const seed = buildPreparedCompletionPrompt(prepared, "committed", "seed")
     const branch = buildPreparedCompletionPrompt(prepared, "committed", "branch-2", "seed text")
