@@ -263,6 +263,57 @@ describe("completion session", () => {
     const wrapped = reduceCompletion(moved.state, { type: "move-highlight", direction: 1 })
     expect(wrapped.state.highlightedEdgeId).toBe("ready-1")
   })
+
+  it("keeps terminal streamed candidates visible when transport fails", () => {
+    const anchored = reduceCompletion(initialCompletionState(), {
+      type: "anchor-changed",
+      anchor: "editor:1",
+    }).state
+    const streamed = reduceCompletion(anchored, {
+      type: "stream-candidates-updated",
+      candidates: [
+        { id: "seed", text: "ready seed", terminal: true, selectable: true, sourceRank: 0 },
+        { id: "preview", text: "unfinished", terminal: false, selectable: false, sourceRank: 1 },
+        { id: "branch", text: "ready branch", terminal: true, selectable: true, sourceRank: 2 },
+      ],
+    })
+
+    const failed = reduceCompletion(streamed.state, { type: "prediction-failed" })
+
+    expect(failed.state.phase).toBe("showing")
+    expect(failed.state.streamCandidates?.map(candidate => candidate.id)).toEqual([
+      "seed",
+      "branch",
+    ])
+    expect(failed.effects).toEqual([
+      expect.objectContaining({
+        type: "render-popup",
+        candidates: [
+          expect.objectContaining({ id: "seed", selectable: true }),
+          expect.objectContaining({ id: "branch", selectable: true }),
+        ],
+      }),
+    ])
+  })
+
+  it("clears incomplete-only stream state when transport fails", () => {
+    const anchored = reduceCompletion(initialCompletionState(), {
+      type: "anchor-changed",
+      anchor: "editor:1",
+    }).state
+    const streamed = reduceCompletion(anchored, {
+      type: "stream-candidates-updated",
+      candidates: [
+        { id: "preview", text: "unfinished", terminal: false, selectable: false, sourceRank: 0 },
+      ],
+    })
+
+    const failed = reduceCompletion(streamed.state, { type: "prediction-failed" })
+
+    expect(failed.state.phase).toBe("backoff")
+    expect(failed.state.streamCandidates).toBeUndefined()
+    expect(failed.effects).toContainEqual({ type: "close-popup" })
+  })
 })
 
 function showCandidates() {

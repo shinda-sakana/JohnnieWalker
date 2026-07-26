@@ -108,3 +108,59 @@ Complete. Cancellation is now checked at every completion-service envelope bound
 ### Concerns
 
 None.
+
+## Final Review Fix Wave
+
+### Status
+
+Complete. The final review issues are covered by focused regressions and the full web, extension, and shared verification suites.
+
+### RED Evidence
+
+- Length and prompt cycle:
+  - The web service rejected a valid 101-code-point terminal candidate, the extension assembler kept it unselectable, and the model prompt did not explicitly request 4-9 additional branches.
+  - A 1001-code-point candidate established the new shared pathological rejection boundary.
+- Provider interruption cycle:
+  - A provider exception after one terminal branch and one preview emitted `request-error` without first emitting `candidate-error` for the incomplete branch.
+- Trie ordering and offset cycle:
+  - Four tests failed before the fix: Unicode late-fork rebasing after parent pruning, reorder-limit candidate isolation, equivalent buffered duplicate preservation, and conflicting buffered duplicate isolation.
+- Transport failure cycle:
+  - A rejected stream closed the popup even when terminal candidates remained usable, while incomplete-only state remained retained.
+  - With assembler cleanup temporarily absent, matching later input resurrected an incomplete preview row (three renders observed instead of two).
+
+### GREEN Evidence
+
+- `pnpm --filter @browser-distill/web test -- completion-stream-service.test.ts model.test.ts` - 28 of 28 tests passed.
+- `pnpm --filter @browser-distill/extension test -- streaming-trie.test.ts session.test.ts controller.test.ts` - 40 of 40 tests passed.
+- Service and extension now share a 1000-code-point pathological safety cap: 101 is accepted and 1001 is rejected.
+- Provider exceptions fail every started, incomplete branch before the request-level error while preserving terminal branches.
+- Absolute fork offsets are rebased by the parent's consumed Unicode code-point count after matching input prunes its retained text.
+- Reorder overflow and conflicting duplicates remove only the affected candidate; equivalent buffered duplicates are ignored.
+- Transport rejection preserves terminal candidates, clears incomplete-only state, and prevents preview resurrection.
+- The expansion prompt explicitly requests 4-9 additional branches as streamed JSON Lines and labels the count as guidance only.
+
+### Full Verification
+
+- `pnpm --filter @browser-distill/web test` - 30 files, 181 tests passed.
+- `pnpm --filter @browser-distill/web typecheck` - passed with exit code 0.
+- `pnpm --filter @browser-distill/extension test` - 21 files, 108 tests passed.
+- `pnpm --filter @browser-distill/extension typecheck` - passed with exit code 0.
+- `pnpm --filter @browser-distill/shared test` - 4 files, 26 tests passed.
+- `pnpm --filter @browser-distill/shared typecheck` - passed with exit code 0.
+- `git diff --check` - passed.
+
+### Self-Review
+
+- Confirmed the service and extension use the same exported safety-cap constant rather than independent numeric limits.
+- Confirmed request-level failures do not retract completed terminal branches and candidate-local failures do not affect siblings.
+- Confirmed late-fork rebasing counts Unicode code points, not UTF-16 code units.
+- Confirmed transport rejection removes incomplete assembler candidates before reducer filtering, so later matching input cannot resurrect them.
+- Confirmed all newly reported review cases have a regression test that failed before its production change and passed afterward.
+
+### Performance
+
+P95 was not measured; no synthetic performance claim is made.
+
+### Concerns
+
+No functional blocker. Production P95 remains unmeasured and should be established with real telemetry rather than inferred from unit-test timings.

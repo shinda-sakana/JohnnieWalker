@@ -4,6 +4,8 @@ import { completionRequestSchema } from "./completion"
 const id = z.string().min(1).max(200)
 const sequence = z.number().int().positive()
 
+export const streamedCandidateSafetyCapCodePoints = 1_000
+
 export const completionStreamEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("candidate-start"),

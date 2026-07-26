@@ -272,6 +272,142 @@ describe("completion controller", () => {
     controller.destroy()
   })
 
+  it("keeps terminal seed and branch rows visible when stream transport rejects", async () => {
+    const test = harness()
+    let timerCount = 0
+    const stream = vi.fn(
+      async (_input: unknown, handlers: { onEvent(event: any): void }) => {
+        const scope = {
+          sessionId: "s",
+          requestFamilyId: "f",
+          anchorFingerprint: "anchor:1",
+          pageContextVersion: 0,
+          trieRevision: 1,
+          phase: "fast-seed" as const,
+        }
+        handlers.onEvent({
+          ...scope,
+          event: { type: "candidate-start", candidateId: "seed", baseRevision: 1 },
+        })
+        handlers.onEvent({
+          ...scope,
+          event: { type: "append", candidateId: "seed", sequence: 1, text: "ready seed" },
+        })
+        handlers.onEvent({
+          ...scope,
+          event: { type: "terminal", candidateId: "seed", sequence: 2 },
+        })
+        handlers.onEvent({
+          ...scope,
+          phase: "branch-expand",
+          event: { type: "fork", candidateId: "branch", parentCandidateId: "seed", forkOffset: 0 },
+        })
+        handlers.onEvent({
+          ...scope,
+          phase: "branch-expand",
+          event: { type: "append", candidateId: "branch", sequence: 1, text: "ready branch" },
+        })
+        handlers.onEvent({
+          ...scope,
+          phase: "branch-expand",
+          event: { type: "terminal", candidateId: "branch", sequence: 2 },
+        })
+        throw new Error("transport interrupted")
+      },
+    )
+    const controller = createCompletionController({
+      adapters: [{ ...test.adapter, detect: () => true }],
+      popup: test.popup,
+      stream,
+      eventSource: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      getActiveTarget: () => ({}) as EventTarget,
+      pageUrl: "https://example.com/doc",
+      pageTitle: "Doc",
+      setTimer(callback) {
+        timerCount++
+        if (timerCount === 1) callback()
+        return timerCount
+      },
+      clearTimer: vi.fn(),
+    })
+
+    controller.start()
+    const closeCountBeforeRejection = test.popup.close.mock.calls.length
+    await vi.waitFor(() => expect(stream).toHaveBeenCalledOnce())
+    await Promise.resolve()
+
+    expect(test.popup.close).toHaveBeenCalledTimes(closeCountBeforeRejection)
+    const visible = test.popup.show.mock.calls.at(-1)?.[0]
+    expect(visible).toHaveLength(2)
+    expect(visible).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "seed", selectable: true, generating: false }),
+        expect.objectContaining({ id: "branch", selectable: true, generating: false }),
+      ]),
+    )
+    controller.destroy()
+  })
+
+  it("does not resurrect an incomplete-only row after stream transport rejects", async () => {
+    const test = harness()
+    let timerCount = 0
+    const stream = vi.fn(
+      async (_input: unknown, handlers: { onEvent(event: any): void }) => {
+        const scope = {
+          sessionId: "s",
+          requestFamilyId: "f",
+          anchorFingerprint: "anchor:1",
+          pageContextVersion: 0,
+          trieRevision: 1,
+          phase: "fast-seed" as const,
+        }
+        handlers.onEvent({
+          ...scope,
+          event: { type: "candidate-start", candidateId: "preview", baseRevision: 1 },
+        })
+        handlers.onEvent({
+          ...scope,
+          event: { type: "append", candidateId: "preview", sequence: 1, text: "draft" },
+        })
+        throw new Error("transport interrupted")
+      },
+    )
+    const controller = createCompletionController({
+      adapters: [{ ...test.adapter, detect: () => true }],
+      popup: test.popup,
+      stream,
+      eventSource: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      getActiveTarget: () => ({}) as EventTarget,
+      pageUrl: "https://example.com/doc",
+      pageTitle: "Doc",
+      setTimer(callback) {
+        timerCount++
+        if (timerCount === 1) callback()
+        return timerCount
+      },
+      clearTimer: vi.fn(),
+    })
+
+    controller.start()
+    await vi.waitFor(() => expect(test.popup.close.mock.calls.length).toBeGreaterThan(1))
+    const renderedBeforeInput = test.popup.show.mock.calls.length
+    test.editorListeners.forEach(listener =>
+      listener({ type: "before-input", inputType: "insertText", data: "d", isComposing: false }),
+    )
+    test.setContext({
+      before: "项目进入验证阶段d",
+      after: "",
+      blocks: ["当前段落"],
+    })
+    test.setFingerprint("anchor:typed")
+    test.editorListeners.forEach(listener =>
+      listener({ type: "input", inputType: "insertText", data: "d", isComposing: false }),
+    )
+
+    expect(test.popup.show).toHaveBeenCalledTimes(renderedBeforeInput)
+    controller.destroy()
+  })
+
   it("waits 1000ms before requesting and renders every returned branch", async () => {
     const test = harness()
     test.controller.start()

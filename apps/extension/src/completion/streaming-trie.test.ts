@@ -28,6 +28,42 @@ describe("streaming trie assembler", () => {
     })
   })
 
+  it("makes a terminal candidate above the 100-point guidance selectable", () => {
+    const assembler = createStreamingTrieAssembler()
+    assembler.apply({ type: "candidate-start", candidateId: "long", baseRevision: 1 }, 1)
+    assembler.apply({ type: "append", candidateId: "long", sequence: 1, text: "x".repeat(101) }, 1)
+    assembler.apply({ type: "terminal", candidateId: "long", sequence: 2 }, 1)
+
+    expect(assembler.list()[0]).toMatchObject({
+      id: "long",
+      terminal: true,
+      selectable: true,
+    })
+  })
+
+  it("keeps a terminal candidate beyond the pathological safety cap unselectable", () => {
+    const assembler = createStreamingTrieAssembler()
+    assembler.apply({ type: "candidate-start", candidateId: "pathological", baseRevision: 1 }, 1)
+    assembler.apply({
+      type: "append",
+      candidateId: "pathological",
+      sequence: 1,
+      text: "x".repeat(600),
+    }, 1)
+    assembler.apply({
+      type: "append",
+      candidateId: "pathological",
+      sequence: 2,
+      text: "x".repeat(401),
+    }, 1)
+    assembler.apply({ type: "terminal", candidateId: "pathological", sequence: 3 }, 1)
+
+    expect(assembler.list()[0]).toMatchObject({
+      terminal: true,
+      selectable: false,
+    })
+  })
+
   it("keeps a fork preview visible and disabled until its terminal arrives", () => {
     const assembler = createStreamingTrieAssembler()
     assembler.apply({ type: "candidate-start", candidateId: "seed", baseRevision: 1 }, 1)
@@ -72,5 +108,76 @@ describe("streaming trie assembler", () => {
     assembler.pruneByConsumedText("project ")
     assembler.apply({ type: "append", candidateId: "c1", sequence: 2, text: " ending" }, 1)
     expect(assembler.list().map(item => item.text)).toEqual(["alpha ending"])
+  })
+
+  it("rebases late Unicode fork offsets after matching input is consumed", () => {
+    const assembler = createStreamingTrieAssembler()
+    assembler.apply({ type: "candidate-start", candidateId: "seed", baseRevision: 1 }, 1)
+    assembler.apply({
+      type: "append",
+      candidateId: "seed",
+      sequence: 1,
+      text: "甲😀乙共同前缀",
+    }, 1)
+    assembler.apply({ type: "terminal", candidateId: "seed", sequence: 2 }, 1)
+
+    assembler.pruneByConsumedText("甲😀")
+    assembler.apply(
+      { type: "fork", candidateId: "late", parentCandidateId: "seed", forkOffset: 3 },
+      1,
+    )
+    assembler.apply({ type: "append", candidateId: "late", sequence: 1, text: "新分支" }, 1)
+
+    expect(assembler.list().find(candidate => candidate.id === "late")?.text).toBe("乙新分支")
+  })
+
+  it("fails only the candidate whose sequence exceeds the reorder window", () => {
+    const assembler = createStreamingTrieAssembler({ reorderLimit: 1 })
+    assembler.apply({ type: "candidate-start", candidateId: "affected", baseRevision: 1 }, 1)
+    assembler.apply({ type: "candidate-start", candidateId: "retained", baseRevision: 1 }, 1)
+
+    expect(
+      assembler.apply(
+        { type: "append", candidateId: "affected", sequence: 3, text: "too far" },
+        1,
+      ),
+    ).toBe(true)
+    expect(assembler.list().map(candidate => candidate.id)).toEqual(["retained"])
+  })
+
+  it("ignores an equivalent duplicate sequence already buffered", () => {
+    const assembler = createStreamingTrieAssembler()
+    assembler.apply({ type: "candidate-start", candidateId: "candidate", baseRevision: 1 }, 1)
+    assembler.apply(
+      { type: "append", candidateId: "candidate", sequence: 2, text: " later" },
+      1,
+    )
+
+    expect(
+      assembler.apply(
+        { type: "append", candidateId: "candidate", sequence: 2, text: " later" },
+        1,
+      ),
+    ).toBe(false)
+    assembler.apply({ type: "append", candidateId: "candidate", sequence: 1, text: "first" }, 1)
+    expect(assembler.list()[0].text).toBe("first later")
+  })
+
+  it("fails only a candidate with a conflicting buffered duplicate", () => {
+    const assembler = createStreamingTrieAssembler()
+    assembler.apply({ type: "candidate-start", candidateId: "conflict", baseRevision: 1 }, 1)
+    assembler.apply({ type: "candidate-start", candidateId: "retained", baseRevision: 1 }, 1)
+    assembler.apply(
+      { type: "append", candidateId: "conflict", sequence: 2, text: "original" },
+      1,
+    )
+
+    expect(
+      assembler.apply(
+        { type: "append", candidateId: "conflict", sequence: 2, text: "different" },
+        1,
+      ),
+    ).toBe(true)
+    expect(assembler.list().map(candidate => candidate.id)).toEqual(["retained"])
   })
 })

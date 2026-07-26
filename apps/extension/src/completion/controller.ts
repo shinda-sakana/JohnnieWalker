@@ -107,6 +107,20 @@ export function createCompletionController(deps: {
         debug("latency", "request-open", { anchor: effect.anchor, revision: effect.revision })
         if (deps.stream) {
           streamAssembler.reset()
+          const failStream = () => {
+            for (const candidate of streamAssembler.list()) {
+              if (candidate.terminal) continue
+              streamAssembler.apply(
+                {
+                  type: "candidate-error",
+                  candidateId: candidate.id,
+                  message: "Completion stream interrupted before candidate terminal",
+                },
+                effect.revision,
+              )
+            }
+            dispatch({ type: "prediction-failed" })
+          }
           const structure = adapter.readPageStructure?.()
           const streamInput: CompletionStreamRequest = {
             ...input,
@@ -153,7 +167,7 @@ export function createCompletionController(deps: {
                     })
                   }
                   if (envelope.event.type === "request-error") {
-                    if (envelope.phase === "fast-seed") dispatch({ type: "prediction-failed" })
+                    if (envelope.phase === "fast-seed") failStream()
                     else
                       debug("request", "expansion-failure", {
                         message: envelope.event.message,
@@ -171,7 +185,7 @@ export function createCompletionController(deps: {
             )
             .catch(error => {
               if (!current.signal.aborted && (error as { name?: string }).name !== "AbortError")
-                dispatch({ type: "prediction-failed" })
+                failStream()
             })
           break
         }

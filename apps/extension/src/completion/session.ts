@@ -261,9 +261,20 @@ export function reduceCompletion(
     case "stream-candidates-updated":
       return renderStream(state, event.candidates)
     case "prediction-failed": {
+      const usableStreamCandidates = state.streamCandidates?.filter(
+        candidate => candidate.terminal && candidate.selectable,
+      )
+      if (usableStreamCandidates?.length)
+        return renderStream(state, usableStreamCandidates)
       const failureCount = Math.min(state.failureCount + 1, 4)
       return {
-        state: { ...state, phase: "backoff", failureCount },
+        state: {
+          ...state,
+          phase: "backoff",
+          failureCount,
+          streamCandidates: undefined,
+          highlightedEdgeId: undefined,
+        },
         effects: [
           { type: "close-popup" },
           {

@@ -213,7 +213,7 @@ export function createDeepSeekGateway(
       const agent = new ToolLoopAgent({
         model,
         instructions:
-          'Expand one document completion into distinct full continuations. Inspect PageContext and Knowledge Skills only when useful. Keep useful shared prefixes so choices diverge at meaningful decision points. Return JSON Lines only: exactly one object {"text":"..."} per completed line. Do not return an array, Markdown, or explanation. Finish the highest-confidence branch first and emit branches immediately. 50-100 Unicode code points is guidance only.',
+          'Expand one document completion into 4-9 additional branches as distinct full continuations. Inspect PageContext and Knowledge Skills only when useful. Keep useful shared prefixes so choices diverge at meaningful decision points. Return JSON Lines only: exactly one object {"text":"..."} per completed line. Do not return an array, Markdown, or explanation. Finish the highest-confidence branch first and emit branches immediately. 50-100 Unicode code points is guidance only.',
         tools: {
           getPageOutline: tool({
             description: "Get the structured page outline without loading node bodies.",

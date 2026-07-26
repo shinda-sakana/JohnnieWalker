@@ -196,6 +196,8 @@ describe("DeepSeek model gateway", () => {
     expect(agentSettings.current.toolChoice).toBe("auto")
     expect(agentSettings.current.stopWhen).toEqual({ kind: "step-count", count: 4 })
     expect(agentSettings.current.instructions).toContain('{"text":"..."}')
+    expect(agentSettings.current.instructions).toContain("4-9 additional branches")
+    expect(agentSettings.current.instructions).toContain("guidance only")
     expect(agentStream).toHaveBeenCalledWith(
       expect.objectContaining({ abortSignal: abort.signal }),
     )

@@ -1,4 +1,7 @@
-import type { CompletionStreamEvent } from "@browser-distill/shared"
+import {
+  streamedCandidateSafetyCapCodePoints,
+  type CompletionStreamEvent,
+} from "@browser-distill/shared"
 
 export type StreamingCandidate = {
   id: string
@@ -12,6 +15,7 @@ type CandidateState = StreamingCandidate & {
   nextSequence: number
   pending: Map<number, string | null>
   retained: boolean
+  consumedCodePoints: number
 }
 
 export function createStreamingTrieAssembler(options: { reorderLimit?: number } = {}) {
@@ -26,7 +30,8 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
       if (value === null) {
         candidate.terminal = true
         const length = Array.from(candidate.text).length
-        candidate.selectable = length > 0 && length <= 100
+        candidate.selectable =
+          length > 0 && length <= streamedCandidateSafetyCapCodePoints
       } else candidate.text += value
       candidate.nextSequence++
     }
@@ -46,6 +51,7 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
           nextSequence: 1,
           pending: new Map(),
           retained: true,
+          consumedCodePoints: 0,
         })
         return true
       }
@@ -53,8 +59,10 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
         if (candidates.has(event.candidateId)) return false
         const parent = candidates.get(event.parentCandidateId)
         if (!parent?.retained) return false
-        const prefix = Array.from(parent.text).slice(0, event.forkOffset).join("")
-        if (Array.from(prefix).length !== event.forkOffset) return false
+        const relativeForkOffset = event.forkOffset - parent.consumedCodePoints
+        const parentPoints = Array.from(parent.text)
+        if (relativeForkOffset < 0 || relativeForkOffset > parentPoints.length) return false
+        const prefix = parentPoints.slice(0, relativeForkOffset).join("")
         candidates.set(event.candidateId, {
           id: event.candidateId,
           text: prefix,
@@ -64,6 +72,7 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
           nextSequence: 1,
           pending: new Map(),
           retained: true,
+          consumedCodePoints: parent.consumedCodePoints,
         })
         return true
       }
@@ -71,8 +80,19 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
         const candidate = candidates.get(event.candidateId)
         if (!candidate?.retained || candidate.terminal || event.sequence < candidate.nextSequence)
           return false
-        if (event.sequence - candidate.nextSequence > reorderLimit) return false
-        candidate.pending.set(event.sequence, event.type === "append" ? event.text : null)
+        const pendingValue = event.type === "append" ? event.text : null
+        if (candidate.pending.has(event.sequence)) {
+          if (candidate.pending.get(event.sequence) === pendingValue) return false
+          candidate.retained = false
+          candidate.pending.clear()
+          return true
+        }
+        if (event.sequence - candidate.nextSequence > reorderLimit) {
+          candidate.retained = false
+          candidate.pending.clear()
+          return true
+        }
+        candidate.pending.set(event.sequence, pendingValue)
         drain(candidate)
         return true
       }
@@ -84,10 +104,14 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
       return false
     },
     pruneByConsumedText(text: string) {
+      const consumedCodePoints = Array.from(text).length
       for (const candidate of candidates.values()) {
         if (!candidate.retained) continue
         if (!candidate.text.startsWith(text)) candidate.retained = false
-        else candidate.text = candidate.text.slice(text.length)
+        else {
+          candidate.text = candidate.text.slice(text.length)
+          candidate.consumedCodePoints += consumedCodePoints
+        }
       }
     },
     list(): StreamingCandidate[] {

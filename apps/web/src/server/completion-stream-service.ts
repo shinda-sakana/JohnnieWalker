@@ -1,6 +1,7 @@
 import {
   buildFastSeedPrompt,
   completionStreamRequestSchema,
+  streamedCandidateSafetyCapCodePoints,
   type CompletionStreamEnvelope,
   type CompletionStreamRequest,
 } from "@browser-distill/shared"
@@ -80,19 +81,20 @@ export function createCompletionStreamService(deps: {
                 : { ok: false, error: "Knowledge Skill file not found" }
             },
           }
+          const branches = new Map<
+            number,
+            {
+              emittedText: string
+              forked: boolean
+              nextSequence: number
+              failed: boolean
+              terminal: boolean
+            }
+          >()
           try {
             const parsed = parseExpansionJsonl(
               deps.model.streamExpansion({ seed, pageContext: page }, tools, signal),
             )
-            const branches = new Map<
-              number,
-              {
-                emittedText: string
-                forked: boolean
-                nextSequence: number
-                failed: boolean
-              }
-            >()
             const terminalTexts = new Set([seed])
             let expandedCount = 0
             const seedPoints = Array.from(seed)
@@ -105,6 +107,7 @@ export function createCompletionStreamService(deps: {
                 forked: false,
                 nextSequence: 1,
                 failed: false,
+                terminal: false,
               }
               branches.set(parsedEvent.candidateIndex, branch)
 
@@ -129,9 +132,11 @@ export function createCompletionStreamService(deps: {
                   event: { type: "candidate-error" as const, candidateId, message },
                 }
               }
-              if (candidatePoints.length > 100) {
+              if (candidatePoints.length > streamedCandidateSafetyCapCodePoints) {
                 if (signal?.aborted) return
-                yield failCandidate("Expansion candidate exceeds 100 Unicode code points")
+                yield failCandidate(
+                  `Expansion candidate exceeds ${streamedCandidateSafetyCapCodePoints} Unicode code points`,
+                )
                 continue
               }
               if (parsedEvent.type === "terminal" && terminalTexts.has(parsedEvent.text)) {
@@ -188,6 +193,7 @@ export function createCompletionStreamService(deps: {
                   event: { type: "terminal", candidateId, sequence: branch.nextSequence++ },
                 }
                 terminalTexts.add(parsedEvent.text)
+                branch.terminal = true
                 expandedCount++
               }
             }
@@ -197,6 +203,20 @@ export function createCompletionStreamService(deps: {
                 event: { type: "phase-complete", terminalCount: terminalCount + expandedCount },
               }
           } catch (error) {
+            if (signal?.aborted) return
+            for (const [candidateIndex, branch] of branches) {
+              if (!branch.forked || branch.failed || branch.terminal) continue
+              if (signal?.aborted) return
+              branch.failed = true
+              yield {
+                ...expansionScope,
+                event: {
+                  type: "candidate-error",
+                  candidateId: `branch-${candidateIndex + 1}`,
+                  message: "Expansion interrupted before candidate terminal",
+                },
+              }
+            }
             if (signal?.aborted) return
             yield {
               ...expansionScope,
