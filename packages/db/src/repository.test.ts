@@ -7,6 +7,42 @@ import Database from "better-sqlite3"
 import { createDatabase, DistillDatabase } from "./index"
 
 describe("DistillDatabase", () => {
+  const writingNode = {
+    id: "node-1",
+    childIds: [],
+    domPath: [0],
+    tag: "p",
+    attributes: {},
+    directText: "上下文",
+    stats: { childCount: 0, textChars: 3 },
+  }
+  const writingInput = {
+    pageUrl: "https://example.com/doc?utm_source=test#section",
+    pageTitle: "Doc",
+    originatingTabId: 7,
+    requirement: "写产业分析",
+    anchor: { anchorId: "a1", hashId: "h1", offset: 1, documentToken: "d1", capturedAt: 10 },
+    documentContext: {
+      treeId: "tree-1",
+      treeVersion: 1,
+      activeNodeId: "node-1",
+      initialDisclosure: { treeId: "tree-1", version: 1, nodes: [{ ...writingNode, depth: 0 }] },
+      caretDisclosure: {
+        treeId: "tree-1",
+        version: 1,
+        activeNodeId: "node-1",
+        ancestors: [],
+        active: writingNode,
+        precedingSiblings: [],
+        followingSiblings: [],
+        children: [],
+        caret: { before: "上", after: "下文" },
+      },
+      semanticSignature: { regionKey: "region", digest: "digest", tokens: ["上下文"] },
+      recentEdits: [],
+    },
+  }
+
   it("keeps favorite independent and records only explicit preference changes for learning", () => {
     const db = createDatabase(":memory:")
     const job = db.createJob({
@@ -157,6 +193,49 @@ describe("DistillDatabase", () => {
         vectors: [[1, 0]],
       }),
     ).not.toThrow()
+  })
+
+  it("persists URL-scoped writing history and cascades task events", () => {
+    const task = db.createWritingTask(writingInput)
+    db.appendWritingTaskEvent(task.id, {
+      sequence: 1,
+      event: { type: "draft-append", text: "正文" },
+    })
+
+    expect(task.normalizedPageUrl).toBe("https://example.com/doc")
+    expect(db.listWritingTasks({ url: "https://example.com/doc#other" })).toEqual([
+      expect.objectContaining({ id: task.id, requirement: "写产业分析" }),
+    ])
+    expect(db.listWritingTaskEvents(task.id)).toEqual([
+      expect.objectContaining({ sequence: 1, event: { type: "draft-append", text: "正文" } }),
+    ])
+
+    db.deleteWritingTask(task.id)
+    expect(db.getWritingTask(task.id)).toBeUndefined()
+    expect(db.listWritingTaskEvents(task.id)).toEqual([])
+  })
+
+  it("fails interrupted writing tasks while preserving their partial drafts", () => {
+    const task = db.createWritingTask(writingInput)
+    db.updateWritingTask(task.id, { status: "generating", draft: "未完成草稿" })
+
+    expect(db.failInterruptedWritingTasks()).toBe(1)
+    expect(db.getWritingTask(task.id)).toMatchObject({
+      status: "failed",
+      draft: "未完成草稿",
+      insertable: false,
+      error: "Writing task interrupted by service restart",
+    })
+  })
+
+  it("includes persisted writing history in clearBusinessData", () => {
+    const task = db.createWritingTask(writingInput)
+    db.appendWritingTaskEvent(task.id, { sequence: 1, event: { type: "status", status: "researching" } })
+
+    db.clearBusinessData()
+
+    expect(db.listWritingTasks()).toEqual([])
+    expect(db.listWritingTaskEvents(task.id)).toEqual([])
   })
 
   it("reopens a legacy file with nullable card jobs without losing provenance", () => {

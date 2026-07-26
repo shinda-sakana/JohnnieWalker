@@ -8,7 +8,13 @@ import type {
   KnowledgeCardVersion,
   PageInput,
   Settings,
+  WritingResearch,
+  WritingTask,
+  WritingTaskCreate,
+  WritingTaskEvent,
+  WritingTaskStatus,
 } from "@browser-distill/shared"
+import { writingTaskCreateSchema, writingTaskSchema } from "@browser-distill/shared"
 export * from "./knowledge-retrieval"
 import {
   chunkKnowledgeSkill,
@@ -161,6 +167,26 @@ export type AgentMessage = {
   createdAt: number
 }
 
+export type StoredWritingTaskEvent = {
+  taskId: string
+  sequence: number
+  event: WritingTaskEvent
+  createdAt: number
+}
+
+export type WritingTaskUpdate = Partial<Pick<
+  WritingTask,
+  "status" | "research" | "draft" | "editedText" | "insertable" | "anchorConsumed" | "error" | "completedAt"
+>>
+
+export function normalizeWritingPageUrl(value: string) {
+  const url = new URL(value)
+  url.hash = ""
+  url.search = ""
+  if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "")
+  return url.toString()
+}
+
 const AGENT_MESSAGE_LIMIT = 256 * 1024
 
 function serializeAgentContent(content: unknown) {
@@ -198,6 +224,53 @@ export class DistillDatabase {
       CREATE INDEX IF NOT EXISTS document_read_sessions_snapshot_idx ON document_read_sessions(snapshot_id,created_at);
       CREATE INDEX IF NOT EXISTS document_read_events_session_idx ON document_read_events(session_id,id);
       CREATE INDEX IF NOT EXISTS document_agent_messages_session_idx ON document_agent_messages(session_id,id);
+      CREATE TABLE IF NOT EXISTS writing_tasks (
+        id TEXT PRIMARY KEY,
+        page_url TEXT NOT NULL,
+        normalized_page_url TEXT NOT NULL,
+        page_title TEXT NOT NULL,
+        originating_tab_id INTEGER NOT NULL,
+        requirement TEXT NOT NULL,
+        status TEXT NOT NULL,
+        anchor_json TEXT NOT NULL,
+        document_context_json TEXT NOT NULL,
+        research_json TEXT NOT NULL,
+        draft TEXT NOT NULL DEFAULT '',
+        edited_text TEXT NOT NULL DEFAULT '',
+        insertable INTEGER NOT NULL DEFAULT 0,
+        anchor_consumed INTEGER NOT NULL DEFAULT 0,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        completed_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS writing_tasks_url_idx ON writing_tasks(normalized_page_url,created_at DESC);
+      CREATE INDEX IF NOT EXISTS writing_tasks_tab_status_idx ON writing_tasks(originating_tab_id,status);
+      CREATE TABLE IF NOT EXISTS writing_task_attempts (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES writing_tasks(id) ON DELETE CASCADE,
+        attempt_number INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        completed_at INTEGER,
+        UNIQUE(task_id,attempt_number)
+      );
+      CREATE TABLE IF NOT EXISTS writing_task_events (
+        task_id TEXT NOT NULL REFERENCES writing_tasks(id) ON DELETE CASCADE,
+        sequence INTEGER NOT NULL,
+        event_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY(task_id,sequence)
+      );
+      CREATE TABLE IF NOT EXISTS writing_task_sources (
+        task_id TEXT NOT NULL REFERENCES writing_tasks(id) ON DELETE CASCADE,
+        skill_id TEXT NOT NULL,
+        version_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        files_json TEXT NOT NULL,
+        PRIMARY KEY(task_id,skill_id,version_id)
+      );
       INSERT OR IGNORE INTO settings (id,auto_review_enabled,review_interval_minutes) VALUES (1, 1, 60);
     `)
     this.ensureColumn("cards", "current_version_id", "TEXT")
@@ -596,6 +669,191 @@ export class DistillDatabase {
     return settings
   }
 
+  private mapWritingTask(row: any): WritingTask {
+    return writingTaskSchema.parse({
+      id: row.id,
+      pageUrl: row.page_url,
+      normalizedPageUrl: row.normalized_page_url,
+      pageTitle: row.page_title,
+      originatingTabId: row.originating_tab_id,
+      requirement: row.requirement,
+      status: row.status,
+      anchor: JSON.parse(row.anchor_json),
+      documentContext: JSON.parse(row.document_context_json),
+      research: JSON.parse(row.research_json),
+      draft: row.draft,
+      editedText: row.edited_text,
+      insertable: Boolean(row.insertable),
+      anchorConsumed: Boolean(row.anchor_consumed),
+      error: row.error ?? undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      completedAt: row.completed_at ?? undefined,
+    })
+  }
+
+  createWritingTask(input: WritingTaskCreate): WritingTask {
+    const parsed = writingTaskCreateSchema.parse(input)
+    const id = randomUUID()
+    const now = Date.now()
+    const research: WritingResearch = { calls: [], sources: [] }
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare(`
+        INSERT INTO writing_tasks (
+          id,page_url,normalized_page_url,page_title,originating_tab_id,requirement,status,
+          anchor_json,document_context_json,research_json,draft,edited_text,insertable,
+          anchor_consumed,created_at,updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      `).run(
+        id,
+        parsed.pageUrl,
+        normalizeWritingPageUrl(parsed.pageUrl),
+        parsed.pageTitle,
+        parsed.originatingTabId,
+        parsed.requirement,
+        "preparing",
+        JSON.stringify(parsed.anchor),
+        JSON.stringify(parsed.documentContext),
+        JSON.stringify(research),
+        "",
+        "",
+        0,
+        0,
+        now,
+        now,
+      )
+      this.sqlite.prepare(`
+        INSERT INTO writing_task_attempts (id,task_id,attempt_number,status,created_at)
+        VALUES (?,?,?,?,?)
+      `).run(randomUUID(), id, 1, "preparing", now)
+    })()
+    return this.getWritingTask(id)!
+  }
+
+  getWritingTask(id: string): WritingTask | undefined {
+    const row = this.sqlite.prepare("SELECT * FROM writing_tasks WHERE id=?").get(id)
+    return row ? this.mapWritingTask(row) : undefined
+  }
+
+  listWritingTasks(filters: { url?: string; status?: WritingTaskStatus; limit?: number; before?: number } = {}) {
+    const clauses: string[] = []
+    const values: unknown[] = []
+    if (filters.url) {
+      clauses.push("normalized_page_url=?")
+      values.push(normalizeWritingPageUrl(filters.url))
+    }
+    if (filters.status) {
+      clauses.push("status=?")
+      values.push(filters.status)
+    }
+    if (filters.before !== undefined) {
+      clauses.push("created_at<?")
+      values.push(filters.before)
+    }
+    values.push(Math.min(Math.max(filters.limit ?? 100, 1), 500))
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""
+    return (this.sqlite.prepare(
+      `SELECT * FROM writing_tasks ${where} ORDER BY created_at DESC,id DESC LIMIT ?`,
+    ).all(...values) as any[]).map(row => this.mapWritingTask(row))
+  }
+
+  countActiveWritingTasksForTab(tabId: number) {
+    const row = this.sqlite.prepare(`
+      SELECT COUNT(*) count FROM writing_tasks
+      WHERE originating_tab_id=? AND status IN ('preparing','researching','generating')
+    `).get(tabId) as { count: number }
+    return row.count
+  }
+
+  updateWritingTask(id: string, patch: WritingTaskUpdate): WritingTask {
+    const current = this.getWritingTask(id)
+    if (!current) throw new Error("Writing task not found")
+    const updated = writingTaskSchema.parse({
+      ...current,
+      ...patch,
+      error: patch.error === undefined ? current.error : patch.error,
+      completedAt: patch.completedAt === undefined ? current.completedAt : patch.completedAt,
+      updatedAt: Date.now(),
+    })
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare(`
+        UPDATE writing_tasks SET status=?,research_json=?,draft=?,edited_text=?,insertable=?,
+          anchor_consumed=?,error=?,updated_at=?,completed_at=? WHERE id=?
+      `).run(
+        updated.status,
+        JSON.stringify(updated.research),
+        updated.draft,
+        updated.editedText,
+        updated.insertable ? 1 : 0,
+        updated.anchorConsumed ? 1 : 0,
+        updated.error ?? null,
+        updated.updatedAt,
+        updated.completedAt ?? null,
+        id,
+      )
+      this.sqlite.prepare("DELETE FROM writing_task_sources WHERE task_id=?").run(id)
+      const insert = this.sqlite.prepare(`
+        INSERT INTO writing_task_sources (task_id,skill_id,version_id,name,files_json)
+        VALUES (?,?,?,?,?)
+      `)
+      for (const source of updated.research.sources) {
+        insert.run(id, source.skillId, source.versionId, source.name, JSON.stringify(source.files))
+      }
+      this.sqlite.prepare(`
+        UPDATE writing_task_attempts SET status=?,error=?,completed_at=?
+        WHERE task_id=? AND attempt_number=(SELECT MAX(attempt_number) FROM writing_task_attempts WHERE task_id=?)
+      `).run(updated.status, updated.error ?? null, updated.completedAt ?? null, id, id)
+    })()
+    return this.getWritingTask(id)!
+  }
+
+  appendWritingTaskEvent(
+    taskId: string,
+    input: { sequence: number; event: WritingTaskEvent },
+  ): StoredWritingTaskEvent {
+    if (!this.getWritingTask(taskId)) throw new Error("Writing task not found")
+    const now = Date.now()
+    this.sqlite.prepare(`
+      INSERT INTO writing_task_events (task_id,sequence,event_json,created_at) VALUES (?,?,?,?)
+    `).run(taskId, input.sequence, JSON.stringify(input.event), now)
+    return { taskId, sequence: input.sequence, event: input.event, createdAt: now }
+  }
+
+  listWritingTaskEvents(taskId: string, afterSequence = 0): StoredWritingTaskEvent[] {
+    return (this.sqlite.prepare(`
+      SELECT * FROM writing_task_events WHERE task_id=? AND sequence>? ORDER BY sequence
+    `).all(taskId, afterSequence) as any[]).map(row => ({
+      taskId: row.task_id,
+      sequence: row.sequence,
+      event: JSON.parse(row.event_json) as WritingTaskEvent,
+      createdAt: row.created_at,
+    }))
+  }
+
+  deleteWritingTask(id: string) {
+    return this.sqlite.prepare("DELETE FROM writing_tasks WHERE id=?").run(id).changes > 0
+  }
+
+  clearWritingTasks() {
+    return this.sqlite.prepare("DELETE FROM writing_tasks").run().changes
+  }
+
+  failInterruptedWritingTasks() {
+    const now = Date.now()
+    const message = "Writing task interrupted by service restart"
+    return this.sqlite.transaction(() => {
+      const result = this.sqlite.prepare(`
+        UPDATE writing_tasks SET status='failed',insertable=0,error=?,updated_at=?,completed_at=?
+        WHERE status IN ('preparing','researching','generating')
+      `).run(message, now, now)
+      this.sqlite.prepare(`
+        UPDATE writing_task_attempts SET status='failed',error=?,completed_at=?
+        WHERE status IN ('preparing','researching','generating')
+      `).run(message, now)
+      return result.changes
+    })()
+  }
+
   clearBusinessData() {
     this.sqlite.transaction(() => {
       const hasVectors = Boolean(
@@ -610,6 +868,10 @@ export class DistillDatabase {
         `)
       }
       for (const table of [
+        "writing_task_events",
+        "writing_task_sources",
+        "writing_task_attempts",
+        "writing_tasks",
         "knowledge_card_embedding_items",
         "knowledge_skill_embedding_items",
         "knowledge_embedding_metadata",
