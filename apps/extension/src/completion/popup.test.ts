@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { CompleteCandidate } from "./trie"
 import { layoutPopup, loadingPopupText, toPopupRows } from "./popup"
+import { createStreamingTrieAssembler } from "./streaming-trie"
 
 const candidates = ["最长候选文本", "第二候选", "第三", "第四"].map(
   (text, index) =>
@@ -45,6 +46,34 @@ describe("completion popup", () => {
     })
     expect(rows.slice(1).map(row => row.shortcut)).toEqual(["1", "2", "3", undefined])
     expect(rows[1]).toMatchObject({ selectable: true, generating: false, muted: false })
+  })
+
+  it("keeps numeric shortcuts attached to terminal candidates in source order", () => {
+    const assembler = createStreamingTrieAssembler()
+    for (const [index, [id, text]] of [
+      ["seed", "long seed text"],
+      ["branch-1", "x"],
+      ["branch-2", "medium"],
+    ].entries()) {
+      assembler.apply({ type: "candidate-start", candidateId: id, baseRevision: 1 }, 1)
+      assembler.apply({ type: "append", candidateId: id, sequence: 1, text }, 1)
+      assembler.apply({ type: "terminal", candidateId: id, sequence: 2 }, 1)
+      expect(index).toBeLessThan(3)
+    }
+
+    const rows = toPopupRows(
+      assembler.list().map(candidate => ({
+        ...candidate,
+        bestRank: candidate.sourceRank,
+        endpoint: {} as never,
+      })),
+      "seed",
+    )
+    expect(rows.map(row => [row.id, row.shortcut])).toEqual([
+      ["seed", "1"],
+      ["branch-1", "2"],
+      ["branch-2", "3"],
+    ])
   })
 
   it("prefers above the caret and clamps to the viewport", () => {

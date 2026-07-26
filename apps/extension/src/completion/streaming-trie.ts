@@ -124,11 +124,7 @@ export function createStreamingTrieAssembler(options: { reorderLimit?: number } 
           selectable,
           sourceRank,
         }))
-        .sort(
-          (left, right) =>
-            Array.from(right.text).length - Array.from(left.text).length ||
-            left.sourceRank - right.sourceRank,
-        )
+        .sort((left, right) => left.sourceRank - right.sourceRank)
     },
     reset() {
       candidates.clear()

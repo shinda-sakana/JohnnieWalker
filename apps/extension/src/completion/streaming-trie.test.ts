@@ -2,6 +2,29 @@ import { describe, expect, it } from "vitest"
 import { createStreamingTrieAssembler } from "./streaming-trie"
 
 describe("streaming trie assembler", () => {
+  it("keeps seed and branches in source order while their streamed lengths change", () => {
+    const assembler = createStreamingTrieAssembler()
+    assembler.apply({ type: "candidate-start", candidateId: "seed", baseRevision: 1 }, 1)
+    assembler.apply({ type: "append", candidateId: "seed", sequence: 1, text: "long seed text" }, 1)
+    assembler.apply({ type: "candidate-start", candidateId: "branch-1", baseRevision: 1 }, 1)
+    assembler.apply({ type: "append", candidateId: "branch-1", sequence: 1, text: "x" }, 1)
+    assembler.apply({ type: "candidate-start", candidateId: "branch-2", baseRevision: 1 }, 1)
+    assembler.apply({ type: "append", candidateId: "branch-2", sequence: 1, text: "medium" }, 1)
+
+    expect(assembler.list().map(candidate => candidate.id)).toEqual([
+      "seed",
+      "branch-1",
+      "branch-2",
+    ])
+
+    assembler.apply({ type: "append", candidateId: "branch-1", sequence: 2, text: " grows longest" }, 1)
+    expect(assembler.list().map(candidate => candidate.id)).toEqual([
+      "seed",
+      "branch-1",
+      "branch-2",
+    ])
+  })
+
   it("builds previews and makes only valid terminal candidates selectable", () => {
     const assembler = createStreamingTrieAssembler()
     assembler.apply({ type: "candidate-start", candidateId: "c1", baseRevision: 1 }, 1)

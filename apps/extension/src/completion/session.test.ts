@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { initialCompletionState, reduceCompletion } from "./session"
 import { buildTrie } from "./trie"
+import { createStreamingTrieAssembler } from "./streaming-trie"
 
 const candidates = [
   "风险同步登记并明确负责人",
@@ -262,6 +263,31 @@ describe("completion session", () => {
 
     const wrapped = reduceCompletion(moved.state, { type: "move-highlight", direction: 1 })
     expect(wrapped.state.highlightedEdgeId).toBe("ready-1")
+  })
+
+  it("navigates terminal streamed rows in immutable source order", () => {
+    const assembler = createStreamingTrieAssembler()
+    for (const [id, text] of [
+      ["seed", "long seed text"],
+      ["branch-1", "x"],
+      ["branch-2", "medium"],
+    ]) {
+      assembler.apply({ type: "candidate-start", candidateId: id, baseRevision: 1 }, 1)
+      assembler.apply({ type: "append", candidateId: id, sequence: 1, text }, 1)
+      assembler.apply({ type: "terminal", candidateId: id, sequence: 2 }, 1)
+    }
+    const base = {
+      ...initialCompletionState(),
+      phase: "showing" as const,
+      trie: buildTrie(["ready"]),
+      highlightedEdgeId: "seed",
+      streamCandidates: assembler.list(),
+    }
+
+    const moved = reduceCompletion(base, { type: "move-highlight", direction: 1 })
+    expect(moved.state.highlightedEdgeId).toBe("branch-1")
+    const movedAgain = reduceCompletion(moved.state, { type: "move-highlight", direction: 1 })
+    expect(movedAgain.state.highlightedEdgeId).toBe("branch-2")
   })
 
   it("keeps terminal streamed candidates visible when transport fails", () => {
