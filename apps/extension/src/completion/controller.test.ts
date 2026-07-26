@@ -100,6 +100,7 @@ function harness() {
 describe("completion controller", () => {
   it("streams seed previews after the idle delay and cancels on anchor movement", async () => {
     const test = harness()
+    const debug = vi.fn()
     const stream = vi.fn(async (_input: unknown, handlers: { onEvent(event: any): void }, signal?: AbortSignal) => {
       handlers.onEvent({ sessionId: "s", requestFamilyId: "f", anchorFingerprint: "anchor:1", pageContextVersion: 0, trieRevision: 1, phase: "fast-seed", event: { type: "candidate-start", candidateId: "c1", baseRevision: 1 } })
       handlers.onEvent({ sessionId: "s", requestFamilyId: "f", anchorFingerprint: "anchor:1", pageContextVersion: 0, trieRevision: 1, phase: "fast-seed", event: { type: "append", candidateId: "c1", sequence: 1, text: "a".repeat(50) } })
@@ -111,10 +112,14 @@ describe("completion controller", () => {
       eventSource: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
       getActiveTarget: () => ({} as EventTarget), pageUrl: "https://example.com", pageTitle: "Doc",
       setTimer(callback) { callback(); return 1 }, clearTimer: vi.fn(),
+      debug,
     })
     controller.start()
     await vi.waitFor(() => expect(test.popup.show).toHaveBeenCalled())
     expect(test.popup.show.mock.calls.at(-1)?.[0][0]).toMatchObject({ text: "a".repeat(50), selectable: true })
+    expect(debug).toHaveBeenCalledWith("latency", "request-open", expect.anything())
+    expect(debug).toHaveBeenCalledWith("latency", "first-preview", expect.objectContaining({ elapsedMs: expect.any(Number) }))
+    expect(debug).toHaveBeenCalledWith("latency", "first-terminal", expect.objectContaining({ elapsedMs: expect.any(Number) }))
     controller.destroy()
   })
 

@@ -1,4 +1,4 @@
-export type CompletionDebugCategory = "dom" | "input" | "anchor" | "session" | "effect" | "request" | "popup" | "insertion" | "error"
+export type CompletionDebugCategory = "dom" | "input" | "anchor" | "session" | "effect" | "request" | "popup" | "insertion" | "latency" | "error"
 export type CompletionDebugSink = (category: CompletionDebugCategory, name: string, data: Record<string, unknown>) => void
 const marker = 'meta[name="browser-distill-completion-playground"][content="1"]'
 export function isCompletionDebugPage(location: Pick<URL,"hostname"|"searchParams">, document: Pick<Document,"querySelector">) { return (location.hostname === "localhost" || location.hostname === "127.0.0.1") && location.searchParams.get("completionDebug") === "1" && Boolean(document.querySelector(marker)) }

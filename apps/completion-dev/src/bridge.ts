@@ -1,5 +1,5 @@
 import type { DiagnosticStore, DebugCategory } from "./diagnostics"
 export type ProviderConfig={mode:"deterministic"|"real";delayMs:number;fail:boolean;candidates:string[]}
 export function publishProviderConfig(document:Document,config:ProviderConfig){let node=document.querySelector("#browser-distill-completion-config");if(!node){node=document.createElement("script");node.id="browser-distill-completion-config";node.setAttribute("type","application/json");document.head.append(node)}node.textContent=JSON.stringify(config)}
-const categories=new Set(["dom","input","anchor","session","effect","request","popup","insertion","error"])
+const categories=new Set(["dom","input","anchor","session","effect","request","popup","insertion","latency","error"])
 export function subscribeExtensionDebug(window:Window,store:DiagnosticStore){const listener=(event:Event)=>{const detail=(event as CustomEvent).detail as Record<string,unknown>|undefined;if(!detail||typeof detail.name!=="string"||typeof detail.category!=="string"||!categories.has(detail.category)||!detail.data||typeof detail.data!=="object")return;store.append("extension",detail.category as DebugCategory,detail.name,detail.data as Record<string,unknown>)};window.addEventListener("browser-distill:completion-debug",listener);return()=>window.removeEventListener("browser-distill:completion-debug",listener)}

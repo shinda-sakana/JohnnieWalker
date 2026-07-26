@@ -8,7 +8,7 @@ import {
 import { createCompletionPopup } from "../completion/popup"
 import { createPlaygroundGenericAdapter, createPlaygroundSiteAdapters, createSiteAdapters } from "../completion/site-adapters"
 import { createDomDebugSink, isCompletionDebugPage } from "../completion/debug"
-import { createPlaygroundCompletionProvider, readPlaygroundProviderConfig } from "../completion/playground-provider"
+import { createPlaygroundCompletionStream, readPlaygroundProviderConfig } from "../completion/playground-provider"
 
 export const config: PlasmoCSConfig = {
   matches: ["http://*/*", "https://*/*"],
@@ -32,10 +32,13 @@ const popup = createCompletionPopup({
 controller = createCompletionController({
   adapters,
   popup,
-  complete: debugging && debug
-    ? createPlaygroundCompletionProvider(() => readPlaygroundProviderConfig(document), debug, api.complete)
-    : undefined,
-  stream: debugging ? undefined : api.streamCompletion,
+  stream: debugging && debug
+    ? createPlaygroundCompletionStream(
+        () => readPlaygroundProviderConfig(document),
+        debug,
+        api.streamCompletion,
+      )
+    : api.streamCompletion,
   debug,
 })
 controller.start()

@@ -87,6 +87,9 @@ export function createCompletionController(deps: {
         request?.abort()
         const current = new AbortController()
         request = current
+        const requestStartedAt = performance.now()
+        let previewLogged = false
+        let terminalLogged = false
         const input: CompletionRequest = {
           pageUrl: deps.pageUrl ?? location.href,
           pageTitle: deps.pageTitle ?? document.title,
@@ -96,6 +99,7 @@ export function createCompletionController(deps: {
           revision: effect.revision,
         }
         debug("request", "controller-start", { anchor: effect.anchor, revision: effect.revision, adapter: adapter.id })
+        debug("latency", "request-open", { anchor: effect.anchor, revision: effect.revision })
         if (deps.stream) {
           streamAssembler.reset()
           const structure = adapter.readPageStructure?.()
@@ -130,6 +134,18 @@ export function createCompletionController(deps: {
               {
                 onEvent: envelope => {
                   if (current.signal.aborted || envelope.anchorFingerprint !== effect.anchor) return
+                  if (!previewLogged && envelope.event.type === "append") {
+                    previewLogged = true
+                    debug("latency", "first-preview", {
+                      elapsedMs: performance.now() - requestStartedAt,
+                    })
+                  }
+                  if (!terminalLogged && envelope.event.type === "terminal") {
+                    terminalLogged = true
+                    debug("latency", "first-terminal", {
+                      elapsedMs: performance.now() - requestStartedAt,
+                    })
+                  }
                   if (envelope.event.type === "request-error") {
                     if (envelope.phase === "fast-seed") dispatch({ type: "prediction-failed" })
                     else

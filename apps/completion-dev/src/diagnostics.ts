@@ -1,5 +1,5 @@
 export type DebugSource = "playground" | "extension"
-export type DebugCategory = "dom" | "input" | "anchor" | "session" | "effect" | "request" | "popup" | "insertion" | "error"
+export type DebugCategory = "dom" | "input" | "anchor" | "session" | "effect" | "request" | "popup" | "insertion" | "latency" | "error"
 export type CompletionDebugEntry = { sequence: number; timestamp: number; source: DebugSource; category: DebugCategory; name: string; data: Record<string, unknown> }
 export type DiagnosticStore = ReturnType<typeof createDiagnosticStore>
 
