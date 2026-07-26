@@ -33,6 +33,7 @@
       "activeTab",
       "scripting",
       "sidePanel",
+      "storage",
       "tabs"
     ],
     "host_permissions": [

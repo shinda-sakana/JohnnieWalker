@@ -3,15 +3,41 @@ import {
   completionStreamPortName,
   createBackgroundStreamPortHandler,
 } from "./completion/stream-port"
+import { createLiveTreeMessageHandler, isLiveTreeMessage } from "./live-tree/messages"
+import { createTabTreeRegistry } from "./live-tree/tab-tree-host"
 
 const complete = createBackgroundCompletionHandler()
 const stream = createBackgroundStreamPortHandler()
+const treeRegistry = createTabTreeRegistry({
+  storage: {
+    async get(key) {
+      return (await chrome.storage.session.get(key))[key]
+    },
+    async set(key, value) {
+      await chrome.storage.session.set({ [key]: value })
+    },
+    async remove(key) {
+      await chrome.storage.session.remove(key)
+    },
+  },
+})
+const treeMessages = createLiveTreeMessageHandler(treeRegistry)
 
 chrome.runtime.onConnect.addListener(port => {
   if (port.name === completionStreamPortName) stream(port as unknown as Parameters<typeof stream>[0])
 })
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (isLiveTreeMessage(message)) {
+    const tabId = sender.tab?.id
+    const frameId = sender.frameId ?? 0
+    if (tabId === undefined) return false
+    void treeMessages({ tabId, frameId, message }).then(
+      value => sendResponse({ ok: true, value }),
+      error => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+    )
+    return true
+  }
   if (
     message?.type !== "document-completion" &&
     message?.type !== "cancel-document-completion"
@@ -22,4 +48,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     error => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }),
   )
   return true
+})
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  void treeRegistry.release(tabId)
 })

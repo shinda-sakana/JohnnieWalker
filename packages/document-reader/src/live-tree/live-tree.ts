@@ -126,7 +126,17 @@ function applyPatch(state: LiveTreeState, patch: LiveTreePatch) {
 }
 
 export function createLiveDocumentTree(initial: CaptureDocument) {
-  let current = buildState(initial)
+  return createTreeController(buildState(initial))
+}
+
+export function restoreLiveDocumentTree(saved: LiveTreeState) {
+  const restored = clone(saved)
+  recompute(restored)
+  return createTreeController(restored)
+}
+
+function createTreeController(initial: LiveTreeState) {
+  let current = initial
   return {
     state: () => clone(current),
     node: (nodeId: string) => current.nodes[nodeId] ? clone(current.nodes[nodeId]) : undefined,
