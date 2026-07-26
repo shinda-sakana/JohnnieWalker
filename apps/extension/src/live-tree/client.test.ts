@@ -66,4 +66,44 @@ describe("live-tree content client", () => {
     expect(locator).toEqual({ treeId: "tree", nodeId: "leaf", offset: 5 })
     expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "live-tree-patch" }))
   })
+
+  it("recaptures the same tree once after a React remount invalidates the caret path", async () => {
+    const stale = { treeId: "tree", version: 1, rootId: "root", title: "Doc", url: "https://example.com", nodes: { root: { id: "root", childIds: [], domPath: [], tag: "body", attributes: {}, directText: "", aggregateText: "", stats: { childCount: 0, textChars: 0 } } } }
+    const refreshed = { ...stale, version: 2, nodes: { ...stale.nodes, leaf: { id: "leaf", parentId: "root", childIds: [], domPath: [1], tag: "p", attributes: {}, directText: "late", aggregateText: "late", stats: { childCount: 0, textChars: 4 } } } }
+    const sendMessage = vi.fn(async (message: any) => message.type === "live-tree-initialize"
+      ? { ok: true, value: stale }
+      : message.type === "live-tree-replace"
+        ? { ok: true, value: refreshed }
+        : { ok: true, value: stale })
+    const waitForRender = vi.fn(async () => undefined)
+    const capture = vi.fn(async () => ({ title: "Doc", url: "https://example.com", metadata: {}, root: { tag: "body", children: [{ tag: "p", text: "late" }] } }))
+    const observers: any[] = []
+    const client = createLiveTreeClient({
+      navigationKey: "nav", capture, runtime: { sendMessage }, waitForRender,
+      createObserver: () => {
+        const observer = { start: vi.fn(), flush: async () => [], disconnect: vi.fn() }
+        observers.push(observer)
+        return observer
+      },
+    })
+    let lookup = 0
+    const locator = await client.locateCaret({ locateCaretNode: () => ({ domPath: [lookup++ ? 1 : 0], offset: 4 }) } as any)
+    expect(locator).toEqual({ treeId: "tree", nodeId: "leaf", offset: 4 })
+    expect(waitForRender).toHaveBeenCalledOnce()
+    expect(sendMessage.mock.calls.filter(([message]) => message.type === "live-tree-replace")).toHaveLength(1)
+    expect(observers[0].disconnect).toHaveBeenCalledOnce()
+    expect(observers[1].start).toHaveBeenCalledOnce()
+  })
+
+  it("recaptures at most once when the caret remains unmapped", async () => {
+    const state = { treeId: "tree", version: 1, rootId: "root", title: "Doc", url: "https://example.com", nodes: { root: { id: "root", childIds: [], domPath: [], tag: "body", attributes: {}, directText: "", aggregateText: "", stats: { childCount: 0, textChars: 0 } } } }
+    const sendMessage = vi.fn(async (_message: any) => ({ ok: true, value: state }))
+    const client = createLiveTreeClient({
+      navigationKey: "nav", capture: async () => ({ title: "Doc", url: "https://example.com", metadata: {}, root: { tag: "body" } }),
+      runtime: { sendMessage }, waitForRender: async () => undefined,
+      createObserver: () => ({ start: vi.fn(), flush: async () => [], disconnect: vi.fn() }),
+    })
+    expect(await client.locateCaret({ locateCaretNode: () => ({ domPath: [9], offset: 0 }) } as any)).toBeUndefined()
+    expect(sendMessage.mock.calls.filter(([message]) => message.type === "live-tree-replace")).toHaveLength(1)
+  })
 })

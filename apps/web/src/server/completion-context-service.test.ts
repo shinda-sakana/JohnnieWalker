@@ -68,4 +68,14 @@ describe("completion context preparation", () => {
     })
     await expect(service.prepare(documentContext(), undefined)).rejects.toBe(failure)
   })
+
+  it("continues preparation with no knowledge when completion terms are empty", async () => {
+    const service = createCompletionContextService({
+      db: { listDomainSkills: () => [skill("skill-a", "Project", "guide", { "SKILL.md": "project" })] } as never,
+      model: { completionTerms: vi.fn(async () => []) },
+    })
+    await expect(service.prepare(documentContext(), undefined)).resolves.toMatchObject({
+      terms: [], knowledgeSkills: [],
+    })
+  })
 })

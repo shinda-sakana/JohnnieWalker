@@ -55,4 +55,21 @@ describe("live-tree background messages", () => {
     await handle({ tabId: 2, frameId: 0, message: { type: "live-tree-release" } })
     expect(await registry.export(2)).toBeDefined()
   })
+
+  it("routes an in-place tree replacement with sender identity", async () => {
+    const registry = createTabTreeRegistry({ storage })
+    const handle = createLiveTreeMessageHandler(registry)
+    const initial = await handle({
+      tabId: 3,
+      frameId: 0,
+      message: { type: "live-tree-initialize", navigationKey: "nav", capture: { title: "Doc", url: "https://example.com/", metadata: {}, root: { tag: "body" } } },
+    })
+    const refreshed = await handle({
+      tabId: 3,
+      frameId: 0,
+      message: { type: "live-tree-replace", navigationKey: "nav", capture: { title: "Doc", url: "https://example.com/", metadata: {}, root: { tag: "body", children: [{ tag: "p", text: "late" }] } } },
+    })
+    expect(refreshed.treeId).toBe(initial.treeId)
+    expect(Object.values(refreshed.nodes).some((node: any) => node.directText === "late")).toBe(true)
+  })
 })

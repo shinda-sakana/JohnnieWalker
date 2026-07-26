@@ -47,6 +47,10 @@ const adapters = [
 const treeClient = createLiveTreeClient({
   navigationKey: `${location.href}:${performance.timeOrigin}`,
   capture: async () => captureDocumentFromDom(document, 3),
+  waitForRender: () => new Promise(resolve => requestAnimationFrame(() => resolve())),
+  onRefresh(event, data) {
+    debug?.("request", `tree-refresh-${event}`, data)
+  },
   runtime: { sendMessage: message => chrome.runtime.sendMessage(message) },
   async expandPath(targetPath, state) {
     const parent = Object.values(state.nodes)

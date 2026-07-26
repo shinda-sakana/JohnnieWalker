@@ -20,6 +20,8 @@ export function createLiveTreeClient(options: {
   observer?: LiveMutationObserver
   createObserver?: (state: LiveTreeState) => LiveMutationObserver
   expandPath?: (domPath: number[], state: LiveTreeState) => Promise<LiveTreePatch[]>
+  waitForRender?: () => Promise<void>
+  onRefresh?: (event: "start" | "complete", data: Record<string, unknown>) => void
 }) {
   let startPromise: Promise<LiveTreeState> | undefined
   let state: LiveTreeState | undefined
@@ -60,24 +62,41 @@ export function createLiveTreeClient(options: {
     state: () => state,
     async locateCaret(adapter: EditorAdapter) {
       let current = await flush()
-      const location = adapter.locateCaretNode?.()
-      if (!location) return undefined
-      const find = () => Object.values(current.nodes).find(candidate =>
+      const locate = async () => {
+        const location = adapter.locateCaretNode?.()
+        if (!location) return undefined
+        const find = () => Object.values(current.nodes).find(candidate =>
           candidate.domPath.length === location.domPath.length &&
           candidate.domPath.every((part, index) => part === location.domPath[index]))
-      let node = find()
-      for (let attempt = 0; !node && options.expandPath && attempt < 8; attempt += 1) {
-        const patches = await options.expandPath(location.domPath, current)
-        if (!patches.length) break
-        current = await unwrap(options.runtime.sendMessage({
-          type: "live-tree-patch", navigationKey: options.navigationKey, patches,
-        }))
-        state = current
-        node = find()
+        let node = find()
+        for (let attempt = 0; !node && options.expandPath && attempt < 8; attempt += 1) {
+          const patches = await options.expandPath(location.domPath, current)
+          if (!patches.length) break
+          current = await unwrap(options.runtime.sendMessage({
+            type: "live-tree-patch", navigationKey: options.navigationKey, patches,
+          }))
+          state = current
+          node = find()
+        }
+        if (!node) return undefined
+        const maximumOffset = Array.from(node.directText).length
+        return { treeId: current.treeId, nodeId: node.id, offset: Math.min(location.offset, maximumOffset) }
       }
-      if (!node) return undefined
-      const maximumOffset = Array.from(node.directText).length
-      return { treeId: current.treeId, nodeId: node.id, offset: Math.min(location.offset, maximumOffset) }
+      const existing = await locate()
+      if (existing) return existing
+
+      options.onRefresh?.("start", { treeVersion: current.version })
+      await (options.waitForRender?.() ?? new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+      const capture = await options.capture()
+      current = await unwrap(options.runtime.sendMessage({
+        type: "live-tree-replace", navigationKey: options.navigationKey, capture,
+      }))
+      state = current
+      observer?.disconnect()
+      observer = options.createObserver?.(current) ?? observer
+      observer?.start()
+      options.onRefresh?.("complete", { treeVersion: current.version, nodeCount: Object.keys(current.nodes).length })
+      return locate()
     },
     async getInitialDisclosure() {
       await flush()

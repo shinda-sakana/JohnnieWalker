@@ -3,6 +3,7 @@ import type { TabTreeRegistry } from "./tab-tree-host"
 
 export type LiveTreeMessage =
   | { type: "live-tree-initialize"; navigationKey: string; capture: CaptureDocument }
+  | { type: "live-tree-replace"; navigationKey: string; capture: CaptureDocument }
   | { type: "live-tree-patch"; navigationKey: string; patches: LiveTreePatch[] }
   | { type: "live-tree-caret-context"; locator: CaretLocator }
   | { type: "live-tree-initial-context" }
@@ -23,6 +24,8 @@ export function createLiveTreeMessageHandler(registry: TabTreeRegistry) {
     switch (message.type) {
       case "live-tree-initialize":
         return registry.initialize({ tabId, frameId, navigationKey: message.navigationKey, capture: message.capture })
+      case "live-tree-replace":
+        return registry.replace({ tabId, frameId, navigationKey: message.navigationKey, capture: message.capture })
       case "live-tree-patch":
         return registry.patch({ tabId, frameId, navigationKey: message.navigationKey, patches: message.patches })
       case "live-tree-caret-context":

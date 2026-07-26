@@ -177,7 +177,6 @@ export function createDeepSeekGateway(
         .filter((term): term is string => typeof term === "string")
         .map(term => term.trim())
         .filter(term => term.length > 0 && term.length <= 100))].slice(0, 6)
-      if (!values.length) throw new Error("Completion terms must not be empty")
       return values
     },
     async complete(prompt, toolbox: CompletionSkillToolbox) {

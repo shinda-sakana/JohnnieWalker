@@ -65,4 +65,24 @@ describe("tab live-tree registry", () => {
     await registry.release(9)
     expect(await registry.export(9)).toBeUndefined()
   })
+
+  it("refreshes a React-remounted document in the existing tab tree", async () => {
+    const registry = createTabTreeRegistry({ storage: memoryStorage() })
+    const first = await registry.initialize({ tabId: 10, frameId: 0, navigationKey: "nav", capture: capture() })
+
+    const refreshed = await registry.replace({
+      tabId: 10,
+      frameId: 0,
+      navigationKey: "nav",
+      capture: {
+        ...capture(),
+        root: { tag: "body", children: [{ tag: "main", children: [{ tag: "p", text: "mounted later" }] }] },
+      },
+    })
+
+    expect(refreshed.treeId).toBe(first.treeId)
+    expect(refreshed.version).toBe(first.version + 1)
+    expect(Object.values(refreshed.nodes).some(node => node.directText === "mounted later")).toBe(true)
+    expect(registry.size()).toBe(1)
+  })
 })

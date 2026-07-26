@@ -41,6 +41,8 @@ type PatchInput = {
   patches: LiveTreePatch[]
 }
 
+type ReplaceInput = InitializeInput
+
 const storageKey = (tabId: number) => `live-document-tree:${tabId}`
 
 function isStoredTabTree(value: unknown): value is StoredTabTree {
@@ -120,6 +122,16 @@ export function createTabTreeRegistry({ storage }: { storage: TreeSessionStorage
         const frameId = input.frameId ?? 0
         if (entry.frameNavigationKeys.get(frameId) !== input.navigationKey) throw new Error("stale navigation")
         const state = entry.tree.applyPatches(input.patches)
+        await persist(input.tabId, entry)
+        return state
+      })
+    },
+    replace(input: ReplaceInput) {
+      return serialize(input.tabId, async () => {
+        const entry = await hydrate(input.tabId)
+        if (!entry) throw new Error("live document tree is not initialized")
+        if (entry.frameNavigationKeys.get(input.frameId) !== input.navigationKey) throw new Error("stale navigation")
+        const state = entry.tree.refreshDocument(input.capture)
         await persist(input.tabId, entry)
         return state
       })

@@ -158,6 +158,12 @@ function createTreeController(initial: LiveTreeState) {
       current = buildState(input)
       return clone(current)
     },
+    refreshDocument(input: CaptureDocument) {
+      const refreshed = buildState(input, current.treeId)
+      refreshed.version = current.version + 1
+      current = refreshed
+      return clone(current)
+    },
   }
 }
 

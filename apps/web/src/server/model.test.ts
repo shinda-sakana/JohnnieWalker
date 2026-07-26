@@ -111,6 +111,12 @@ describe("DeepSeek model gateway", () => {
     expect(generateText.mock.calls.at(-1)![0]).not.toHaveProperty("tools")
   })
 
+  it("treats empty completion grep terms as no knowledge matches", async () => {
+    generateText.mockResolvedValue({ output: { terms: ["", "   "] } })
+    await expect(createDeepSeekGateway("test-key").completionTerms!("structural prompt"))
+      .resolves.toEqual([])
+  })
+
   it("generates a validated document completion batch", async () => {
     const candidates = ["甲", "乙", "丙", "丁", "戊"].map(
       suffix =>
