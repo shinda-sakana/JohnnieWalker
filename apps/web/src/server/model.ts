@@ -97,6 +97,7 @@ export function createDeepSeekGateway(
     toolbox: CompletionSkillToolbox,
   ): Promise<CompletionCandidateBatch>
   streamSeed(prompt: string, signal?: AbortSignal): AsyncIterable<string>
+  streamCandidate(prompt: string, signal?: AbortSignal): AsyncIterable<string>
   streamExpansion(
     input: { seed: string; pageContext?: unknown },
     toolbox: ExpansionToolbox,
@@ -218,6 +219,17 @@ export function createDeepSeekGateway(
       return completionCandidatesSchema.parse(JSON.parse(result.text))
     },
     async *streamSeed(prompt, signal) {
+      requireKey()
+      const result = streamText({
+        model,
+        prompt,
+        abortSignal: signal,
+        maxOutputTokens: 256,
+        maxRetries: 0,
+      })
+      for await (const chunk of result.textStream) yield chunk
+    },
+    async *streamCandidate(prompt, signal) {
       requireKey()
       const result = streamText({
         model,

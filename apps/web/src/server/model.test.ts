@@ -172,46 +172,30 @@ describe("DeepSeek model gateway", () => {
     expect(streamText.mock.calls[0][0]).not.toHaveProperty("tools")
   })
 
-  it("streams expansion chunks in order with page-context and Knowledge Skill tools", async () => {
+  it("streams every completion candidate directly without tools", async () => {
     async function* output() {
       yield '{"text":"first branch"}\n'
       yield '{"text":"second branch"}\n'
     }
-    agentStream.mockResolvedValue({ textStream: output() })
+    streamText.mockReturnValue({ textStream: output() })
     const abort = new AbortController()
-    const toolbox = {
-      getPageOutline: vi.fn(() => [["交付计划"]]),
-      readPageNode: vi.fn(() => ({ id: "node-1", text: "正文" })),
-      searchPageText: vi.fn(() => []),
-      listKnowledgeSkills: vi.fn(() => []),
-      readKnowledgeSkillFile: vi.fn(() => ({ ok: false as const })),
-    }
 
     const received: string[] = []
-    for await (const chunk of createDeepSeekGateway("test-key").streamExpansion!(
-      { seed: "seed completion", pageContext: undefined },
-      toolbox,
+    for await (const chunk of createDeepSeekGateway("test-key").streamCandidate!(
+      "branch prompt",
       abort.signal,
     ))
       received.push(chunk)
 
     expect(received).toEqual(['{"text":"first branch"}\n', '{"text":"second branch"}\n'])
 
-    expect(Object.keys(agentSettings.current.tools)).toEqual([
-      "getPageOutline",
-      "readPageNode",
-      "searchPageText",
-      "listKnowledgeSkills",
-      "readKnowledgeSkillFile",
-    ])
-    expect(agentSettings.current.toolChoice).toBe("auto")
-    expect(agentSettings.current.stopWhen).toEqual({ kind: "step-count", count: 4 })
-    expect(agentSettings.current.instructions).toContain('{"text":"..."}')
-    expect(agentSettings.current.instructions).toContain("exactly 2 additional branches")
-    expect(agentSettings.current.instructions).toContain("guidance only")
-    expect(agentStream).toHaveBeenCalledWith(
-      expect.objectContaining({ abortSignal: abort.signal }),
-    )
+    expect(streamText).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: "branch prompt",
+      abortSignal: abort.signal,
+      maxRetries: 0,
+    }))
+    expect(streamText.mock.calls.at(-1)![0]).not.toHaveProperty("tools")
+    expect(streamText.mock.calls.at(-1)![0]).not.toHaveProperty("toolChoice")
   })
 
   it("gives reconciliation the exact supported operation shapes", async () => {
