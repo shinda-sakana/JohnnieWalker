@@ -9,6 +9,7 @@ import { createCompletionPopup } from "../completion/popup"
 import { createPlaygroundGenericAdapter, createPlaygroundSiteAdapters, createSiteAdapters } from "../completion/site-adapters"
 import { createDomDebugSink, isCompletionDebugPage } from "../completion/debug"
 import { createPlaygroundCompletionStream, readPlaygroundProviderConfig } from "../completion/playground-provider"
+import { startCompletionRuntime } from "../completion/runtime-lifecycle"
 import { captureDocumentFromDom, captureDomNode, domPathForNode } from "../document-capture"
 import { createLiveTreeClient } from "../live-tree/client"
 import { createDomObserver } from "../live-tree/dom-observer"
@@ -87,9 +88,12 @@ controller = createCompletionController({
   debug,
   liveTree: treeClient,
 })
-void treeClient.start().then(() => controller.start(), error => {
-  debug?.("error", "live-tree-start-failed", { message: error instanceof Error ? error.message : String(error) })
-  controller.start()
+void startCompletionRuntime({
+  controller,
+  liveTree: treeClient,
+  onLiveTreeError(error) {
+    debug?.("error", "live-tree-start-failed", { message: error instanceof Error ? error.message : String(error) })
+  },
 })
 
 window.addEventListener("pagehide", () => {

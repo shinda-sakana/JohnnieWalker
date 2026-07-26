@@ -179,9 +179,20 @@ export function createCompletionController(deps: {
           void (async () => {
             let documentContext = fallbackDocumentContext(context)
             if (deps.liveTree) {
+              debug("request", "live-tree-flush-start", {
+                elapsedMs: performance.now() - requestStartedAt,
+              })
               await deps.liveTree.flush()
+              debug("request", "live-tree-flush-complete", {
+                elapsedMs: performance.now() - requestStartedAt,
+              })
               if (current.signal.aborted || adapter?.fingerprint() !== effect.anchor) return
               const locator = await deps.liveTree.locateCaret(adapter)
+              debug("request", "caret-location-complete", {
+                found: Boolean(locator),
+                nodeId: locator?.nodeId,
+                elapsedMs: performance.now() - requestStartedAt,
+              })
               if (!locator) throw new Error("Unable to map the caret into the live document tree")
               const [initialDisclosure, caretDisclosure] = await Promise.all([
                 deps.liveTree.getInitialDisclosure(),
