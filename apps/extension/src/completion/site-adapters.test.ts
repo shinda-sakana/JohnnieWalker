@@ -56,6 +56,20 @@ describe("site editor adapters", () => {
     expect(seen.every(selectors => selectors.length >= 3)).toBe(true)
   })
 
+  it("forwards caret DOM path resolution to first-class site adapters", () => {
+    const domPathFor = () => [2, 669, 1]
+    let received: Parameters<typeof createSiteAdapters>[2]
+    const factory = (options?: Parameters<typeof createSiteAdapters>[2]) => {
+      received = options
+      return base()
+    }
+
+    createSiteAdapters("https://docs.feishu.cn/docx/example", factory, { domPathFor })
+
+    expect(received?.domPathFor).toBe(domPathFor)
+    expect(received?.rootSelectors).toEqual(siteRootSelectors.feishu)
+  })
+
   it("uses strict vendor selectors in the localhost playground", () => {
     const adapters = createPlaygroundSiteAdapters(base, (_target, selectors) =>
       selectors.some(selector => selector.includes("lake-engine")),

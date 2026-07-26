@@ -82,14 +82,15 @@ export function createPlaygroundGenericAdapter(
 export function createSiteAdapters(
   pageUrl: string,
   contentFactory: (options?: ContentEditableOptions) => EditorAdapter = createContentEditableAdapter,
+  contentOptions: ContentEditableOptions = {},
 ) {
   const hostname = new URL(pageUrl).hostname
   if (isFeishuHost(hostname))
-    return [siteAdapter("feishu", contentFactory({ rootSelectors: [...siteRootSelectors.feishu] }))]
+    return [siteAdapter("feishu", contentFactory({ ...contentOptions, rootSelectors: [...siteRootSelectors.feishu] }))]
   if (isYuqueHost(hostname))
-    return [siteAdapter("yuque", contentFactory({ rootSelectors: [...siteRootSelectors.yuque] }))]
+    return [siteAdapter("yuque", contentFactory({ ...contentOptions, rootSelectors: [...siteRootSelectors.yuque] }))]
   if (isDingTalkHost(hostname))
-    return [siteAdapter("dingtalk", contentFactory({ rootSelectors: [...siteRootSelectors.dingtalk] }))]
+    return [siteAdapter("dingtalk", contentFactory({ ...contentOptions, rootSelectors: [...siteRootSelectors.dingtalk] }))]
   return []
 }
 

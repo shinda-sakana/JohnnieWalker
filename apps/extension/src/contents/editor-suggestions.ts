@@ -39,7 +39,7 @@ const debug: CompletionDebugSink = debugging
 const pathFor = (node: unknown) => domPathForNode(node as Node, document.body)
 const adapters = [
   ...(debugging ? createPlaygroundSiteAdapters() : []),
-  ...createSiteAdapters(location.href),
+  ...createSiteAdapters(location.href, createContentEditableAdapter, { domPathFor: pathFor }),
   createNativeControlAdapter({ domPathFor: pathFor }),
   ...(debugging ? [createPlaygroundGenericAdapter()] : [createContentEditableAdapter({ domPathFor: pathFor })]),
 ]
