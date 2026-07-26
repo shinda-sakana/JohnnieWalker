@@ -3,6 +3,7 @@ import type {
   CompletionResponse,
   CompletionStreamEnvelope,
   CompletionStreamRequest,
+  CompletionDocumentContext,
 } from "@browser-distill/shared"
 import type { EditorAdapter, EditorContext, InputEditorChange } from "./editor"
 import { derivePureInsertion } from "./input-delta"
@@ -16,6 +17,56 @@ import {
 } from "./session"
 import { resolveEditorAdapter } from "./site-adapters"
 import { createStreamingTrieAssembler } from "./streaming-trie"
+import { copyForStage } from "./popup"
+import type { LiveTreeClient } from "../live-tree/client"
+
+const semanticTokens = (values: string[]) => [...new Set(values
+  .flatMap(value => value.normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}_-]{2,}/gu) ?? [])
+  .filter(Boolean))].slice(0, 200)
+
+const digestTokens = (tokens: string[]) => {
+  let hash = 2166136261
+  for (const character of tokens.join("\u0000")) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
+  return (hash >>> 0).toString(16)
+}
+
+function fallbackDocumentContext(context: EditorContext): CompletionDocumentContext {
+  const directText = `${context.before}${context.after}`.slice(-12_000)
+  const active = { id: "fallback-active", childIds: [], domPath: [], tag: "editor", attributes: {}, directText, stats: { childCount: 0, textChars: Array.from(directText).length } }
+  const tokens = semanticTokens([directText, ...context.blocks])
+  return {
+    treeId: "fallback-tree", treeVersion: 1, activeNodeId: active.id,
+    initialDisclosure: { treeId: "fallback-tree", version: 1, nodes: [{ ...active, depth: 0 }] },
+    caretDisclosure: { treeId: "fallback-tree", version: 1, activeNodeId: active.id, ancestors: [], active, precedingSiblings: [], followingSiblings: [], children: [], caret: { before: context.before, after: context.after } },
+    semanticSignature: { regionKey: active.id, digest: digestTokens(tokens), tokens }, recentEdits: [],
+  }
+}
+
+function fromDisclosures(initial: any, caret: any): CompletionDocumentContext {
+  const headingIds = caret.ancestors
+    .filter((node: any) => /^h[1-6]$/.test(node.tag) || node.role === "heading")
+    .map((node: any) => node.id)
+  const tokens = semanticTokens([
+    caret.active.directText,
+    caret.caret.before,
+    caret.caret.after,
+    ...caret.precedingSiblings.map((node: any) => node.directText),
+    ...caret.followingSiblings.map((node: any) => node.directText),
+  ])
+  return {
+    treeId: caret.treeId,
+    treeVersion: caret.version,
+    activeNodeId: caret.activeNodeId,
+    initialDisclosure: initial,
+    caretDisclosure: caret,
+    semanticSignature: {
+      regionKey: [caret.activeNodeId, ...headingIds].join(":"),
+      digest: digestTokens(tokens),
+      tokens,
+    },
+    recentEdits: [],
+  }
+}
 
 export type ControllerEventSource = {
   addEventListener(type: string, listener: (event: any) => void): void
@@ -38,6 +89,7 @@ export function createCompletionController(deps: {
   setTimer?: (callback: () => void, delay: number) => unknown
   clearTimer?: (timer: unknown) => void
   debug?: CompletionDebugSink
+  liveTree?: LiveTreeClient
 }) {
   const eventSource = deps.eventSource ?? document
   const getActiveTarget = deps.getActiveTarget ?? (() => document.activeElement)
@@ -124,39 +176,46 @@ export function createCompletionController(deps: {
               streamCandidates: streamAssembler.list(),
             })
           }
-          const structure = adapter.readPageStructure?.()
-          const streamInput: CompletionStreamRequest = {
-            ...input,
-            sessionId,
-            requestFamilyId: crypto.randomUUID(),
-            pageContextVersion: 0,
-            trieRevision: effect.revision,
-            fastContext: {
-              pageTitle: structure?.pageTitle ?? input.pageTitle,
-              sectionPath:
-                structure?.nodes.find(node => node.id === structure.activeNodeId)?.path ?? [],
-              sectionSummary:
-                structure?.nodes
-                  .find(node => node.id === structure.activeNodeId)
-                  ?.text.slice(0, 2_000) ?? input.blocks.join("\n").slice(0, 2_000),
-              caretBefore: structure?.caretBefore ?? input.before.slice(-4_000),
-              caretAfter: structure?.caretAfter ?? input.after.slice(0, 2_000),
-              recentEdits: [],
-            },
-            pageContext: structure
-              ? {
-                  outline: structure.nodes.map(node => node.path),
-                  nodes: structure.nodes,
-                  recentEdits: [],
-                }
-              : undefined,
-          }
-          void deps
-            .stream(
+          void (async () => {
+            let documentContext = fallbackDocumentContext(context)
+            if (deps.liveTree) {
+              await deps.liveTree.flush()
+              if (current.signal.aborted || adapter?.fingerprint() !== effect.anchor) return
+              const locator = await deps.liveTree.locateCaret(adapter)
+              if (!locator) throw new Error("Unable to map the caret into the live document tree")
+              const [initialDisclosure, caretDisclosure] = await Promise.all([
+                deps.liveTree.getInitialDisclosure(),
+                deps.liveTree.getCaretDisclosure(locator),
+              ])
+              if (current.signal.aborted || adapter?.fingerprint() !== effect.anchor) return
+              documentContext = fromDisclosures(initialDisclosure, caretDisclosure)
+            }
+            const streamInput: CompletionStreamRequest = {
+              ...input,
+              sessionId,
+              requestFamilyId: crypto.randomUUID(),
+              pageContextVersion: documentContext.treeVersion,
+              trieRevision: effect.revision,
+              documentContext,
+            }
+            await deps.stream!(
               streamInput,
               {
                 onEvent: envelope => {
                   if (current.signal.aborted || envelope.anchorFingerprint !== effect.anchor) return
+                  if (envelope.event.type === "preparation-status") {
+                    dispatch({ type: "preparation-stage", stage: envelope.event.stage })
+                    return
+                  }
+                  if (envelope.event.type === "preparation-error") {
+                    debug("request", "preparation-failure", {
+                      stage: envelope.event.stage,
+                      message: envelope.event.message,
+                      retryable: envelope.event.retryable,
+                    })
+                    failStream()
+                    return
+                  }
                   if (!previewLogged && envelope.event.type === "append") {
                     previewLogged = true
                     debug("latency", "first-preview", {
@@ -186,10 +245,13 @@ export function createCompletionController(deps: {
               },
               current.signal,
             )
-            .catch(error => {
-              if (!current.signal.aborted && (error as { name?: string }).name !== "AbortError")
-                failStream()
+          })().catch(error => {
+            debug("request", current.signal.aborted ? "controller-abort" : "controller-failure", {
+              message: (error as Error).message,
             })
+            if (!current.signal.aborted && (error as { name?: string }).name !== "AbortError")
+              failStream()
+          })
           break
         }
         if (!deps.complete) throw new Error("Completion provider is unavailable")
@@ -248,9 +310,9 @@ export function createCompletionController(deps: {
         break
       }
       case "render-loading": {
-        debug("popup", "loading", {})
+        debug("popup", "loading", { stage: effect.stage })
         const caret = adapter?.getCaretRect()
-        if (caret) deps.popup.showLoading(caret)
+        if (caret) deps.popup.showLoading(caret, copyForStage(effect.stage))
         else deps.popup.close()
         break
       }

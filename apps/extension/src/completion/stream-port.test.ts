@@ -21,7 +21,12 @@ function portPair() {
 const input = {
   pageUrl: "https://example.com", pageTitle: "Doc", before: "", after: "", blocks: [], committedText: "",
   anchorFingerprint: "a", revision: 1, sessionId: "s", requestFamilyId: "f", pageContextVersion: 1, trieRevision: 1,
-  fastContext: { pageTitle: "Doc", sectionPath: [], sectionSummary: "", caretBefore: "", caretAfter: "", recentEdits: [] },
+  documentContext: {
+    treeId: "tree", treeVersion: 1, activeNodeId: "node",
+    initialDisclosure: { treeId: "tree", version: 1, nodes: [{ id: "node", childIds: [], domPath: [], tag: "div", attributes: {}, directText: "", stats: { childCount: 0, textChars: 0 }, depth: 0 }] },
+    caretDisclosure: { treeId: "tree", version: 1, activeNodeId: "node", ancestors: [], active: { id: "node", childIds: [], domPath: [], tag: "div", attributes: {}, directText: "", stats: { childCount: 0, textChars: 0 } }, precedingSiblings: [], followingSiblings: [], children: [], caret: { before: "", after: "" } },
+    semanticSignature: { regionKey: "node", digest: "0", tokens: [] }, recentEdits: [],
+  },
 } satisfies CompletionStreamRequest
 
 describe("completion stream runtime port", () => {

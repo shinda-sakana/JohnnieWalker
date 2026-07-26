@@ -11,6 +11,11 @@ const candidates = [
 ]
 
 describe("completion session", () => {
+  it("enters document preparation when the idle timer elapses", () => {
+    const state = { ...initialCompletionState(), phase: "waiting" as const, anchor: "a" }
+    const result = reduceCompletion(state, { type: "prediction-timer-elapsed" })
+    expect(result.effects).toContainEqual({ type: "render-loading", stage: "document-structure" })
+  })
   it("waits one second after a new anchor and requests the matching revision", () => {
     const anchored = reduceCompletion(initialCompletionState(), {
       type: "anchor-changed",
@@ -19,7 +24,7 @@ describe("completion session", () => {
     expect(anchored.effects).toContainEqual({ type: "schedule-prediction", delayMs: 1_000 })
 
     const elapsed = reduceCompletion(anchored.state, { type: "prediction-timer-elapsed" })
-    expect(elapsed.effects[0]).toEqual({ type: "render-loading" })
+    expect(elapsed.effects[0]).toEqual({ type: "render-loading", stage: "document-structure" })
     expect(elapsed.effects).toContainEqual({
       type: "request-prediction",
       anchor: "editor:1",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { CompleteCandidate } from "./trie"
-import { layoutPopup, loadingPopupText, toPopupRows } from "./popup"
+import { copyForStage, layoutPopup, loadingPopupText, toPopupRows } from "./popup"
 import { createStreamingTrieAssembler } from "./streaming-trie"
 
 const candidates = ["最长候选文本", "第二候选", "第三", "第四"].map(
@@ -14,6 +14,11 @@ const candidates = ["最长候选文本", "第二候选", "第三", "第四"].ma
 )
 
 describe("completion popup", () => {
+  it("uses stage-specific preparation copy", () => {
+    expect(copyForStage("document-structure")).toBe("正在分析文档结构")
+    expect(copyForStage("knowledge-match")).toBe("正在匹配相关知识")
+    expect(copyForStage("completion-generation")).toBe("正在为你生成推荐输入")
+  })
   it("uses the approved loading copy", () => {
     expect(loadingPopupText).toBe("正在为你生成推荐输入")
   })

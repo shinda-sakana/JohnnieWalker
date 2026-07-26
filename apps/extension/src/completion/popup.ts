@@ -61,12 +61,18 @@ export function layoutPopup(caret: Rectangle, viewport: Size, popup: Size): Popu
 
 export type CompletionPopup = {
   show(candidates: PopupCandidate[], highlightedEdgeId: string | undefined, caret: Rectangle): void
-  showLoading(caret: Rectangle): void
+  showLoading(caret: Rectangle, text?: string): void
   close(): void
   destroy(): void
 }
 
-export const loadingPopupText = "正在为你生成推荐输入"
+export type PreparationStage = "document-structure" | "knowledge-match" | "completion-generation"
+export const copyForStage = (stage: PreparationStage) => ({
+  "document-structure": "正在分析文档结构",
+  "knowledge-match": "正在匹配相关知识",
+  "completion-generation": "正在为你生成推荐输入",
+})[stage]
+export const loadingPopupText = copyForStage("completion-generation")
 
 export function createCompletionPopup(callbacks: {
   onSelect(edgeId: string): void
@@ -171,7 +177,7 @@ export function createCompletionPopup(callbacks: {
         block: "nearest",
       })
     },
-    showLoading(caret) {
+    showLoading(caret, message = loadingPopupText) {
       host.style.pointerEvents = "none"
       list.replaceChildren()
       const loading = document.createElement("div")
@@ -182,7 +188,7 @@ export function createCompletionPopup(callbacks: {
       spinner.className = "spinner"
       spinner.setAttribute("aria-hidden", "true")
       const text = document.createElement("span")
-      text.textContent = loadingPopupText
+      text.textContent = message
       loading.append(spinner, text)
       list.append(loading)
       position(caret)

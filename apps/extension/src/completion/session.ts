@@ -9,6 +9,7 @@ import {
   type TrieNode,
 } from "./trie"
 import type { StreamingCandidate } from "./streaming-trie"
+import type { PreparationStage } from "./popup"
 
 export type CompletionState = {
   phase: "idle" | "waiting" | "requesting" | "showing" | "backoff"
@@ -27,7 +28,7 @@ export type CompletionEffect =
   | { type: "schedule-prediction"; delayMs: number }
   | { type: "cancel-prediction" }
   | { type: "request-prediction"; anchor: string; revision: number }
-  | { type: "render-loading" }
+  | { type: "render-loading"; stage: PreparationStage }
   | { type: "insert-text"; text: string; edgeId: string }
   | {
       type: "render-popup"
@@ -49,6 +50,7 @@ export type CompletionEvent =
     }
   | { type: "prediction-failed"; streamCandidates?: StreamingCandidate[] }
   | { type: "stream-candidates-updated"; candidates: StreamingCandidate[] }
+  | { type: "preparation-stage"; stage: PreparationStage }
   | { type: "composition-started" }
   | { type: "composition-ended" }
   | { type: "digit-pressed"; digit: 1 | 2 | 3 }
@@ -243,7 +245,7 @@ export function reduceCompletion(
       return {
         state: { ...state, phase: "requesting" },
         effects: [
-          ...(!state.trie ? ([{ type: "render-loading" }] as CompletionEffect[]) : []),
+          ...(!state.trie ? ([{ type: "render-loading", stage: "document-structure" }] as CompletionEffect[]) : []),
           {
             type: "request-prediction",
             anchor: state.anchor,
@@ -260,6 +262,10 @@ export function reduceCompletion(
       )
     case "stream-candidates-updated":
       return renderStream(state, event.candidates)
+    case "preparation-stage":
+      return state.trie
+        ? { state, effects: [] }
+        : { state, effects: [{ type: "render-loading", stage: event.stage }] }
     case "prediction-failed": {
       const usableStreamCandidates = event.streamCandidates?.filter(
         candidate => candidate.terminal && candidate.selectable,

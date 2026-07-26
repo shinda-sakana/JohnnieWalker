@@ -1,6 +1,7 @@
 import type { CaptureDocument, CaretLocator, LiveTreePatch, LiveTreeState } from "@browser-distill/document-reader"
 import type { LiveTreeMessage } from "./messages"
 import type { LiveMutationObserver } from "./dom-observer"
+import type { EditorAdapter } from "../completion/editor"
 
 type RuntimeLike = {
   sendMessage(message: LiveTreeMessage): Promise<{ ok: boolean; value?: any; error?: string }>
@@ -18,6 +19,7 @@ export function createLiveTreeClient(options: {
   runtime: RuntimeLike
   observer?: LiveMutationObserver
   createObserver?: (state: LiveTreeState) => LiveMutationObserver
+  expandPath?: (domPath: number[], state: LiveTreeState) => Promise<LiveTreePatch[]>
 }) {
   let startPromise: Promise<LiveTreeState> | undefined
   let state: LiveTreeState | undefined
@@ -56,6 +58,31 @@ export function createLiveTreeClient(options: {
     start,
     flush,
     state: () => state,
+    async locateCaret(adapter: EditorAdapter) {
+      let current = await flush()
+      const location = adapter.locateCaretNode?.()
+      if (!location) return undefined
+      const find = () => Object.values(current.nodes).find(candidate =>
+          candidate.domPath.length === location.domPath.length &&
+          candidate.domPath.every((part, index) => part === location.domPath[index]))
+      let node = find()
+      for (let attempt = 0; !node && options.expandPath && attempt < 8; attempt += 1) {
+        const patches = await options.expandPath(location.domPath, current)
+        if (!patches.length) break
+        current = await unwrap(options.runtime.sendMessage({
+          type: "live-tree-patch", navigationKey: options.navigationKey, patches,
+        }))
+        state = current
+        node = find()
+      }
+      if (!node) return undefined
+      const maximumOffset = Array.from(node.directText).length
+      return { treeId: current.treeId, nodeId: node.id, offset: Math.min(location.offset, maximumOffset) }
+    },
+    async getInitialDisclosure() {
+      await flush()
+      return unwrap(options.runtime.sendMessage({ type: "live-tree-initial-context" }))
+    },
     async getCaretDisclosure(locator: CaretLocator) {
       await flush()
       return unwrap(options.runtime.sendMessage({ type: "live-tree-caret-context", locator }))

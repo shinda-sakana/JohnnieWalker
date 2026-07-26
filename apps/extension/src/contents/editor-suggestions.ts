@@ -9,7 +9,7 @@ import { createCompletionPopup } from "../completion/popup"
 import { createPlaygroundGenericAdapter, createPlaygroundSiteAdapters, createSiteAdapters } from "../completion/site-adapters"
 import { createDomDebugSink, isCompletionDebugPage } from "../completion/debug"
 import { createPlaygroundCompletionStream, readPlaygroundProviderConfig } from "../completion/playground-provider"
-import { captureDocumentFromDom, domPathForNode } from "../document-capture"
+import { captureDocumentFromDom, captureDomNode, domPathForNode } from "../document-capture"
 import { createLiveTreeClient } from "../live-tree/client"
 import { createDomObserver } from "../live-tree/dom-observer"
 
@@ -33,6 +33,30 @@ const treeClient = createLiveTreeClient({
   navigationKey: `${location.href}:${performance.timeOrigin}`,
   capture: async () => captureDocumentFromDom(document, 3),
   runtime: { sendMessage: message => chrome.runtime.sendMessage(message) },
+  async expandPath(targetPath, state) {
+    const parent = Object.values(state.nodes)
+      .filter(node => node.domPath.length < targetPath.length &&
+        node.domPath.every((part, index) => part === targetPath[index]))
+      .sort((left, right) => right.domPath.length - left.domPath.length)[0]
+    if (!parent) return []
+    let domParent: Node = document.body
+    for (const index of parent.domPath) {
+      const children = Array.from(domParent.childNodes).filter(child => Boolean(captureDomNode(child as any, undefined, 0)))
+      const next = children[index]
+      if (!next) return []
+      domParent = next
+    }
+    const children = Array.from(domParent.childNodes).filter(child => Boolean(captureDomNode(child as any, undefined, 0)))
+    if (!children.length) return []
+    if (parent.childIds.length === 0)
+      return children.flatMap((child, index) => {
+        const node = captureDomNode(child as any, undefined, 3)
+        return node ? [{ type: "insertNode" as const, parentId: parent.id, index, node }] : []
+      })
+    const missingIndex = targetPath[parent.domPath.length]
+    const node = captureDomNode(children[missingIndex] as any, undefined, 3)
+    return node ? [{ type: "insertNode", parentId: parent.id, index: missingIndex, node }] : []
+  },
   createObserver: initialState => createDomObserver({
     root: document.body,
     resolveNodeId(node) {
@@ -61,6 +85,7 @@ controller = createCompletionController({
       )
     : api.streamCompletion,
   debug,
+  liveTree: treeClient,
 })
 void treeClient.start().then(() => controller.start(), error => {
   debug?.("error", "live-tree-start-failed", { message: error instanceof Error ? error.message : String(error) })

@@ -521,6 +521,7 @@ describe("completion controller", () => {
     test.timers.at(-1)?.callback()
     expect(test.popup.showLoading).toHaveBeenCalledWith(
       expect.objectContaining({ left: 10, top: 100 }),
+      "正在分析文档结构",
     )
     await vi.waitFor(() => expect(test.complete).toHaveBeenCalledOnce())
     await vi.waitFor(() => expect(test.popup.show).toHaveBeenCalled())

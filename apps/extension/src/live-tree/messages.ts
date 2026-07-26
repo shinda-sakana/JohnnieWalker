@@ -5,6 +5,7 @@ export type LiveTreeMessage =
   | { type: "live-tree-initialize"; navigationKey: string; capture: CaptureDocument }
   | { type: "live-tree-patch"; navigationKey: string; patches: LiveTreePatch[] }
   | { type: "live-tree-caret-context"; locator: CaretLocator }
+  | { type: "live-tree-initial-context" }
   | { type: "live-tree-export" }
   | { type: "live-tree-release" }
 
@@ -26,6 +27,8 @@ export function createLiveTreeMessageHandler(registry: TabTreeRegistry) {
         return registry.patch({ tabId, frameId, navigationKey: message.navigationKey, patches: message.patches })
       case "live-tree-caret-context":
         return registry.caretContext(tabId, message.locator)
+      case "live-tree-initial-context":
+        return registry.initialContext(tabId)
       case "live-tree-export":
         return registry.export(tabId)
       case "live-tree-release":
