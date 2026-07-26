@@ -116,6 +116,13 @@ export function createCompletionController(deps: {
               caretAfter: structure?.caretAfter ?? input.after.slice(0, 2_000),
               recentEdits: [],
             },
+            pageContext: structure
+              ? {
+                  outline: structure.nodes.map(node => node.path),
+                  nodes: structure.nodes,
+                  recentEdits: [],
+                }
+              : undefined,
           }
           void deps
             .stream(
@@ -124,7 +131,11 @@ export function createCompletionController(deps: {
                 onEvent: envelope => {
                   if (current.signal.aborted || envelope.anchorFingerprint !== effect.anchor) return
                   if (envelope.event.type === "request-error") {
-                    dispatch({ type: "prediction-failed" })
+                    if (envelope.phase === "fast-seed") dispatch({ type: "prediction-failed" })
+                    else
+                      debug("request", "expansion-failure", {
+                        message: envelope.event.message,
+                      })
                     return
                   }
                   streamAssembler.apply(envelope.event, effect.revision)

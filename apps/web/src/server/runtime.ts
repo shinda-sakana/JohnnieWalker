@@ -43,7 +43,7 @@ function makeRuntime() {
   }
   const services = createServices(db, model, { onSkillCommitted: notifySkillCommitted })
   const completions = createCompletionService({ db, model })
-  const completionStreams = createCompletionStreamService({ model })
+  const completionStreams = createCompletionStreamService({ model, db })
   const sessionEvents = createSessionEventHub()
   const documentSessions = createDocumentSessionService(db, {
     distill: page => services.distillPage(page),

@@ -140,6 +140,41 @@ describe("DeepSeek model gateway", () => {
     expect(streamText.mock.calls[0][0]).not.toHaveProperty("tools")
   })
 
+  it("expands the seed with page-context and Knowledge Skill tools", async () => {
+    const candidates = ["甲", "乙", "丙", "丁"].map(
+      marker =>
+        `团队将依据评审结论推进核心功能开发，${marker}分支会明确负责人、验收边界和完成时间，并持续同步风险变化与后续行动。`,
+    )
+    agentGenerate.mockResolvedValue({ text: JSON.stringify({ candidates }) })
+    const abort = new AbortController()
+    const toolbox = {
+      getPageOutline: vi.fn(() => [["交付计划"]]),
+      readPageNode: vi.fn(() => ({ id: "node-1", text: "正文" })),
+      searchPageText: vi.fn(() => []),
+      listKnowledgeSkills: vi.fn(() => []),
+      readKnowledgeSkillFile: vi.fn(() => ({ ok: false as const })),
+    }
+
+    await expect(
+      createDeepSeekGateway("test-key").expand!(
+        { seed: candidates[0], pageContext: undefined },
+        toolbox,
+        abort.signal,
+      ),
+    ).resolves.toEqual(candidates)
+
+    expect(Object.keys(agentSettings.current.tools)).toEqual([
+      "getPageOutline",
+      "readPageNode",
+      "searchPageText",
+      "listKnowledgeSkills",
+      "readKnowledgeSkillFile",
+    ])
+    expect(agentGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ abortSignal: abort.signal }),
+    )
+  })
+
   it("gives reconciliation the exact supported operation shapes", async () => {
     generateText.mockResolvedValue({
       output: { decisions: [{ operation: "unchanged", reason: "already covered" }] },

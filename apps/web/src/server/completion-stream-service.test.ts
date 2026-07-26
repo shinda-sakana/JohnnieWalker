@@ -54,4 +54,24 @@ describe("completion stream service", () => {
     expect(events).toHaveLength(1)
     expect(events[0].event).toEqual({ type: "request-error", message: "provider unavailable" })
   })
+
+  it("starts tool-enabled branch expansion after the seed terminal", async () => {
+    const seed = "团队将依据评审结论推进核心功能开发，同时完成关键风险验证、接口联调与回归测试，并在本周内提交可供验收的稳定版本。"
+    const expanded = ["甲", "乙", "丙", "丁"].map(mark => `${seed.slice(0, 18)}${mark}${"后续执行计划将明确负责人和完成时间并同步风险变化。".repeat(2)}`.slice(0, 70))
+    const model = {
+      streamSeed: vi.fn(async function* () { yield seed }),
+      expand: vi.fn(async () => expanded),
+    }
+    const service = createCompletionStreamService({ model })
+    const events = []
+    for await (const envelope of service.open(input)) events.push(envelope)
+
+    expect(model.expand).toHaveBeenCalledWith(
+      expect.objectContaining({ seed }),
+      expect.anything(),
+      undefined,
+    )
+    expect(events.some(envelope => envelope.phase === "branch-expand" && envelope.event.type === "fork")).toBe(true)
+    expect(events.at(-1)).toMatchObject({ phase: "branch-expand", event: { type: "phase-complete" } })
+  })
 })

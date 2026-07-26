@@ -63,6 +63,11 @@ export const completionStreamRequestSchema = completionRequestSchema.extend({
   pageContextVersion: z.number().int().nonnegative(),
   trieRevision: z.number().int().nonnegative(),
   fastContext: completionFastContextSchema,
+  pageContext: z.object({
+    outline: z.array(z.array(z.string().max(500)).max(12)).max(500),
+    nodes: z.array(z.object({ id, path: z.array(z.string().max(500)).max(12), text: z.string().max(8_000) })).max(500),
+    recentEdits: z.array(z.object({ nodeId: id, text: z.string().max(500) })).max(20),
+  }).optional(),
 })
 
 export type CompletionStreamEvent = z.infer<typeof completionStreamEventSchema>
