@@ -13,6 +13,8 @@ import { createCompletionService } from "./completion-service"
 import { createCompletionStreamService } from "./completion-stream-service"
 import { createCompletionContextService } from "./completion-context-service"
 import { createCompletionDiagnosticSink } from "./completion-diagnostics"
+import { createWritingModel } from "./writing-model"
+import { createWritingTaskService } from "./writing-task-service"
 
 const globalRuntime = globalThis as typeof globalThis & {
   __browserDistill?: ReturnType<typeof makeRuntime>
@@ -48,6 +50,8 @@ function makeRuntime() {
   const completions = createCompletionService({ db, model })
   const completionContext = createCompletionContextService({ db, model, diagnostic: completionDiagnostic })
   const completionStreams = createCompletionStreamService({ model, context: completionContext, diagnostic: completionDiagnostic })
+  db.failInterruptedWritingTasks()
+  const writingTasks = createWritingTaskService({ db, model: createWritingModel() })
   const sessionEvents = createSessionEventHub()
   const documentSessions = createDocumentSessionService(db, {
     distill: page => services.distillPage(page),
@@ -70,6 +74,7 @@ function makeRuntime() {
     completions,
     completionStreams,
     completionContext,
+    writingTasks,
     documentSessions,
     sessionEvents,
     cardEvents,
@@ -90,6 +95,7 @@ export function resetRuntime() {
   if (!current) return Promise.resolve()
   const shutdown = (async () => {
     try {
+      await current.writingTasks.stop()
       await current.cardWorker.stop()
     } finally {
       try {

@@ -854,6 +854,30 @@ export class DistillDatabase {
     })()
   }
 
+  retryWritingTask(id: string) {
+    const current = this.getWritingTask(id)
+    if (!current) throw new Error("Writing task not found")
+    if (["preparing", "researching", "generating"].includes(current.status)) {
+      throw new Error("Active writing tasks cannot be retried")
+    }
+    const now = Date.now()
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare(`
+        UPDATE writing_tasks SET status='preparing',research_json=?,draft='',edited_text='',
+          insertable=0,anchor_consumed=0,error=NULL,updated_at=?,completed_at=NULL WHERE id=?
+      `).run(JSON.stringify({ calls: [], sources: [] }), now, id)
+      const row = this.sqlite.prepare(`
+        SELECT COALESCE(MAX(attempt_number),0)+1 next FROM writing_task_attempts WHERE task_id=?
+      `).get(id) as { next: number }
+      this.sqlite.prepare(`
+        INSERT INTO writing_task_attempts (id,task_id,attempt_number,status,created_at)
+        VALUES (?,?,?,?,?)
+      `).run(randomUUID(), id, row.next, "preparing", now)
+      this.sqlite.prepare("DELETE FROM writing_task_sources WHERE task_id=?").run(id)
+    })()
+    return this.getWritingTask(id)!
+  }
+
   clearBusinessData() {
     this.sqlite.transaction(() => {
       const hasVectors = Boolean(
